@@ -44,7 +44,11 @@ api.use(async (req, res, next) => {
     const hostname = error.hostname ?? error.cause?.hostname
     const atlasHostname = typeof hostname === 'string' && /^(?:_mongodb\._tcp\.)?(?:[a-z0-9-]+\.)+mongodb\.net\.?$/i.test(hostname)
     const category = /bad auth|authentication failed/i.test(error.message) ? 'database authentication rejected' : 'connection failed'
-    console.error('Atlas connection diagnostic', { deploy: process.env.COMMIT_REF?.slice(0, 7), format, category, hostname: atlasHostname ? hostname : undefined })
+    const frames = (error.stack ?? '').split('\n').slice(1)
+      .filter(line => /^\s+at (?:[\w.$<> ]+ \()?[/\w.:-]+:\d+:\d+\)?$/.test(line))
+      .slice(0, 5).map(line => line.trim())
+    console.error('Atlas connection diagnostic', { format, category, hostname: atlasHostname ? hostname : undefined })
+    if (frames.length) console.error('Atlas connection frames', frames.join(' | '))
     throw error
   })
   await database

@@ -20,6 +20,15 @@ Run `npm run dev` and open http://localhost:3000. Students choose Web Developmen
 5. Deploy from Netlify. The checked-in `netlify.toml` builds `dist`, bundles the Express API as a Netlify Function, and routes `/api/*` to it. Deploy from source so both the frontend and the Functions are built.
 6. On the deployed site, select a track, create a student account, and submit sample work. Open `/admin` and sign in as the seeded administrator to check that the submission appears and can be graded.
 
+## Troubleshoot a Netlify deployment
+
+After changing a production environment variable, rebuild the production branch so the Functions pick up the new settings. Verify the build under **Manage → Build and deploy → Deploys**.
+
+If the site loads but login returns HTTP 500, open **Manage → Functions → api** and check the latest logs:
+
+- `MongooseServerSelectionError` indicates the driver could not select an Atlas server. Check the cluster status, hostname, and Atlas IP access list.
+- `MongoServerError 8000` can indicate a database authentication failure. Verify the Atlas database user's credentials in Netlify's production `MONGODB_URI`, URL-encode special characters in the password, and check the authentication database. Atlas password users typically authenticate against `admin`.
+
 ## Workflows
 
 - Students can switch tracks in their profile. Their earlier submissions and instructor replies stay in their account.

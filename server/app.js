@@ -37,7 +37,16 @@ api.use(async (req, res, next) => {
     if (req.get('sec-fetch-site') === 'cross-site' || (origin && new URL(origin).host !== req.get('x-forwarded-host') && new URL(origin).host !== req.get('host'))) fail(403, 'Use this site to perform that action.')
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) fail(503, 'The server needs a JWT secret of at least 32 characters.')
-  database ??= connect().catch(error => { database = undefined; throw error })
+  database ??= connect().catch(error => {
+    database = undefined
+    const uri = process.env.MONGODB_URI ?? ''
+    const format = uri.startsWith('mongodb+srv://') ? 'SRV' : uri.startsWith('mongodb://') ? 'direct' : 'missing or invalid'
+    const hostname = error.hostname ?? error.cause?.hostname
+    const atlasHostname = typeof hostname === 'string' && /^(?:_mongodb\._tcp\.)?(?:[a-z0-9-]+\.)+mongodb\.net\.?$/i.test(hostname)
+    const category = /bad auth|authentication failed/i.test(error.message) ? 'database authentication rejected' : 'connection failed'
+    console.error('Atlas connection diagnostic', { deploy: process.env.COMMIT_REF?.slice(0, 7), format, category, hostname: atlasHostname ? hostname : undefined })
+    throw error
+  })
   await database
   next()
 })

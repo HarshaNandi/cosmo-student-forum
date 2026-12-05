@@ -1,0 +1,334 @@
+import React, { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, Orbit, Plus, Settings, Target, Users, X } from 'lucide-react'
+import './style.css'
+
+const trackNames = { web: 'Web Development', ml: 'Machine Learning' }
+const types = {
+  task: { name: 'Tasks', single: 'Task', Icon: ClipboardList, tone: 'orange' },
+  project: { name: 'Projects', single: 'Project', Icon: FolderKanban, tone: 'purple' },
+  note: { name: 'Notes', single: 'Note', Icon: BookOpen, tone: 'blue' },
+  quiz: { name: 'Quizzes', single: 'Quiz', Icon: ListChecks, tone: 'green' }
+}
+const empty = { content: [], submissions: [], doubts: [], students: [] }
+const studentNav = [['Overview', LayoutDashboard], ...Object.values(types).map(x => [x.name, x.Icon]), ['My Progress', ChartNoAxesColumnIncreasing], ['Ask a Doubt', MessageCircle]]
+const adminNav = [['Overview', LayoutDashboard], ['Course Library', BookOpen], ['Submissions', ClipboardList], ['Students', Users], ['Doubts', MessageCircle]]
+const initials = name => name.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()
+const date = value => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+
+async function api(path, method = 'GET', body) {
+  const response = await fetch('/api' + path, { method, ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.error || 'The request failed.')
+  return data
+}
+function Brand() {
+  return <div className="brand"><span><Orbit size={24}/></span> Cosmodex<span className="brand-dot">.</span></div>
+}
+function CosmodexLink({ className }) {
+  return <a className={className} href="https://cosmodex.in" target="_blank" rel="noopener noreferrer">cosmodex.in <ArrowUpRight size={15}/></a>
+}
+function ErrorText({ error }) { return error && <p className="error" role="alert">{error}</p> }
+function Button({ children, secondary = false, ...props }) {
+  return <button className={secondary ? 'button secondary' : 'button'} {...props}>{children}</button>
+}
+function Auth({ onSession }) {
+  const [screen, setScreen] = useState('tracks')
+  const [track, setTrack] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const signup = screen === 'signup'
+
+  function show(next) {
+    setError('')
+    setScreen(next)
+  }
+  async function send(path, data) {
+    setBusy(true)
+    setError('')
+    try {
+      onSession(await api(path, 'POST', data))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <div className="auth-page">
+    <div className="auth-art"><Brand/><div><p className="eyebrow">COSMODEX LEARNING</p><h1>Build skills.<br/>Go further<span>.</span></h1><p>Hands-on learning in web development and machine learning.</p></div><div className="auth-grid"/></div>
+    <main className="auth-form"><div className="auth-card">
+      {screen === 'tracks' ? <>
+        <h2>Choose your learning track</h2>
+        <p className="muted">Select a track to start creating your student account.</p>
+        <TrackPicker current={track} onPick={next => { setTrack(next); show('signup') }}/>
+        <p>Already have an account? <button type="button" className="text-button" disabled={busy} onClick={() => show('login')}>Log in</button></p>
+      </> : <>
+        <button type="button" className="text-button" disabled={busy} onClick={() => show('tracks')}><ArrowLeft size={16}/>{signup ? 'Change track' : 'Back to tracks'}</button>
+        <h2>{signup ? 'Create your account' : 'Log in to Cosmodex'}</h2>
+        {signup ? <span className="auth-track pill orange">{trackNames[track]}</span> : <p className="muted">Use your student or admin account.</p>}
+        <form key={screen} onSubmit={e => {
+          e.preventDefault()
+          const fields = Object.fromEntries(new FormData(e.currentTarget))
+          send(signup ? '/register' : '/login', signup ? { ...fields, track } : fields)
+        }}>
+          {signup && <label>Full name<input name="name" required minLength="2" maxLength="80" autoComplete="name"/></label>}
+          <label>Email<input name="email" type="email" required autoComplete="email"/></label>
+          <label>Password<input name="password" type="password" required minLength={signup ? 8 : undefined} autoComplete={signup ? 'new-password' : 'current-password'}/></label>
+          <Button disabled={busy}>{signup ? 'Sign up' : 'Log in'} <ArrowRight size={17}/></Button>
+        </form>
+        <p>{signup ? 'Already have an account?' : 'New to Cosmodex?'} <button type="button" className="text-button" disabled={busy} onClick={() => show(signup ? 'login' : 'tracks')}>{signup ? 'Log in' : 'Sign up'}</button></p>
+      </>}
+      <ErrorText error={error}/>
+      <CosmodexLink className="text-button"/>
+    </div></main>
+  </div>
+}
+function TrackPicker({ current, onPick }) {
+  return <div className="track-grid">{Object.entries(trackNames).map(([key, name]) => {
+    const Icon = key === 'web' ? CodeXml : BrainCircuit
+    return <button type="button" className={'track-card ' + (current === key ? 'selected' : '')} key={key} onClick={() => onPick(key)}>
+      <span className={'tile ' + (key === 'web' ? 'orange' : 'purple')}><Icon size={24}/></span><strong>{name}</strong>
+      <span>{key === 'web' ? 'Build websites and full-stack applications.' : 'Explore data, train models, and evaluate results.'}</span>
+      {current === key ? <Check size={18}/> : <ArrowUpRight size={18}/>}
+    </button>
+  })}</div>
+}
+function Metric({ Icon, tone, label, value, detail }) {
+  return <div className="metric"><div className="metric-head"><span className={'tile ' + tone}><Icon size={19}/></span><span>{label}</span></div><strong>{value}</strong><small>{detail}</small></div>
+}
+function Stats({ data }) {
+  const active = data.submissions.filter(x => data.content.some(item => item._id === x.content?._id))
+  const scored = active.filter(x => x.score != null)
+  const percent = data.content.length ? Math.round(active.length * 100 / data.content.length) : 0
+  return <div className="metrics">
+    <Metric Icon={Target} tone="orange" label="Track progress" value={percent + '%'} detail={active.length + ' of ' + data.content.length + ' items completed'}/>
+    <Metric Icon={ClipboardList} tone="purple" label="Tasks submitted" value={active.filter(x => x.content.kind === 'task').length} detail="Submitted assignments"/>
+    <Metric Icon={FolderKanban} tone="blue" label="Projects submitted" value={active.filter(x => x.content.kind === 'project').length} detail="Hands-on learning"/>
+    <Metric Icon={ChartNoAxesColumnIncreasing} tone="green" label="Average score" value={scored.length ? Math.round(scored.reduce((n, x) => n + x.score, 0) / scored.length) + '%' : '—'} detail="Graded work and quizzes"/>
+  </div>
+}
+function Empty({ children }) { return <div className="empty">{children}</div> }
+function ItemRow({ item, submission, onOpen }) {
+  const { Icon, tone, single } = types[item.kind]
+  return <button className="item-row" onClick={onOpen}><span className={'tile ' + tone}><Icon size={18}/></span><span className="row-copy"><strong>{item.title}</strong><small>{single} · {item.description}</small></span>{submission && <span className="pill green">Completed</span>}<ChevronRight size={17}/></button>
+}
+function Hero({ user, data, open, navigate }) {
+  const next = data.content.find(x => !data.submissions.some(s => s.content?._id === x._id))
+  return <section className="hero"><div className="hero-copy"><div className="eyebrow"><span/> CURRENT TRACK</div><h2>{trackNames[user.track]}</h2><p>{user.track === 'web' ? 'Build modern websites, one project at a time.' : 'Turn data into predictions, one project at a time.'}</p><Button onClick={() => next ? open(next) : navigate('My Progress')}>{next ? 'Continue learning' : 'View progress'} <ArrowRight size={17}/></Button></div>
+    <div className="hero-visual" aria-hidden="true"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-orbit orbit-three"/><div className="hero-code">{user.track === 'web' ? <CodeXml size={62} strokeWidth={1.4}/> : <BrainCircuit size={62} strokeWidth={1.4}/>}</div><div className="hero-chip hc-one"><Command size={19}/></div><div className="hero-chip hc-two"><span>✦</span></div><div className="hero-chip hc-three"><span>+</span></div><div className="hero-dot hd-one"/><div className="hero-dot hd-two"/><div className="hero-dot hd-three"/></div>
+  </section>
+}
+function StudentOverview({ user, data, open, navigate }) {
+  const next = data.content.filter(x => !data.submissions.some(s => s.content?._id === x._id)).slice(0, 3)
+  return <><div className="welcome"><p className="eyebrow">LEARNING DASHBOARD</p><h1>Welcome back, {user.name.split(' ')[0]}<span>.</span></h1><p>Here’s what’s happening in your learning journey.</p></div>
+    <Hero user={user} data={data} open={open} navigate={navigate}/><Stats data={data}/>
+    <div className="dashboard-bottom"><section className="panel"><div className="panel-head"><div><h2>Up next</h2><p>Pick up where you left off.</p></div><button className="text-button" onClick={() => navigate('Tasks')}>View tasks <ArrowUpRight size={15}/></button></div>
+      {next.length ? next.map(item => <ItemRow key={item._id} item={item} onOpen={() => open(item)}/>) : <Empty>{data.content.length ? 'You’re caught up on published material.' : 'Your instructor hasn’t published material for this track yet.'}</Empty>}
+    </section><section className="panel activity"><div className="panel-head"><div><h2>Recent activity</h2><p>Your latest learning milestones.</p></div></div>
+      {data.submissions.length ? data.submissions.slice(0, 4).map(s => <div className="activity-row" key={s._id}><span className="tile green"><Check size={17}/></span><div><strong>{s.content?.title ?? 'Course material'}</strong><small>{s.score != null ? 'Scored ' + s.score + '%' : s.content?.kind === 'note' ? 'Read' : 'Submitted'} · {date(s.updatedAt)}</small></div></div>) : <Empty>Activity will appear after your first submission.</Empty>}
+      <button className="text-button activity-link" onClick={() => navigate('My Progress')}>View progress <ArrowRight size={15}/></button>
+    </section></div></>
+}
+function StudentItem({ item, submission, save, back }) {
+  const { Icon, tone, single } = types[item.kind]
+  return <><button className="text-button back" onClick={back}><ArrowLeft size={16}/> Back</button><div className="welcome"><div className={'tile ' + tone}><Icon size={21}/></div><h1>{item.title}</h1><p>{item.description}</p></div><section className="panel detail">
+    {item.body && <p className="preserve">{item.body}</p>}
+    {item.attachment && <a className="button secondary download" href={'/api/content/' + item._id + '/attachment'}><ArrowDownToLine size={17}/>{item.attachment.name}</a>}
+    {submission ? <div className="submission-result"><strong>{submission.score != null ? 'Score: ' + submission.score + '%' : item.kind === 'note' ? 'Marked as read' : 'Submitted for review'}</strong>
+      {submission.response && <p className="preserve">{submission.response}</p>}{submission.feedback && <><h3>Instructor feedback</h3><p className="preserve">{submission.feedback}</p></>}
+      {item.kind === 'quiz' && <p>Your quiz attempt has been recorded.</p>}</div> :
+      <form key={item._id} onSubmit={e => { e.preventDefault(); const fields = new FormData(e.currentTarget); save('/content/' + item._id + '/submit', 'POST', item.kind === 'quiz' ? { answers: item.questions.map((_, i) => Number(fields.get('q' + i))) } : { response: fields.get('response') }) }}>
+        {item.kind === 'quiz' && item.questions.map((q, i) => <fieldset key={q._id}><legend>{i + 1}. {q.prompt}</legend>{q.options.map((option, j) => <label className="radio" key={j}><input type="radio" required name={'q' + i} value={j}/>{option}</label>)}</fieldset>)}
+        {['task', 'project'].includes(item.kind) && <label>Your submission<textarea required minLength="3" maxLength="15000" placeholder="Paste a link or write your response…" name="response" rows="5"/></label>}
+        <Button>{item.kind === 'note' ? 'Mark as read' : 'Submit ' + single.toLowerCase()} <Check size={16}/></Button>
+      </form>}
+  </section></>
+}
+function Profile({ user, update }) {
+  return <><Heading title="Profile" description="Manage your name, bio, and learning track."/><section className="panel detail"><form onSubmit={e => { e.preventDefault(); update(Object.fromEntries(new FormData(e.currentTarget))) }}><label>Name<input name="name" defaultValue={user.name} required minLength="2" maxLength="80"/></label><label>Email<input value={user.email} readOnly/></label><label>Bio<textarea name="bio" rows="4" maxLength="600" defaultValue={user.bio}/></label><Button>Save profile <Check size={16}/></Button></form></section>
+    {user.role === 'student' && <section className="panel detail"><h2>Learning track</h2><TrackPicker current={user.track} onPick={track => update({ track })}/></section>}</>
+}
+function Heading({ title, description, children }) {
+  return <div className="heading"><div><h1>{title}</h1><p>{description}</p></div>{children}</div>
+}
+function Doubts({ data, admin, save }) {
+  return <><Heading title={admin ? 'Student doubts' : 'Ask a Doubt'} description={admin ? 'Read and respond to questions from students.' : 'Send a question to your instructor and follow the reply here.'}/>
+    {!admin && <section className="panel detail"><form onSubmit={e => { e.preventDefault(); const form = e.currentTarget; save('/doubts', 'POST', Object.fromEntries(new FormData(form))).then(ok => { if (ok) form.reset() }) }}><label>Question title<input name="title" required minLength="3" maxLength="120"/></label><label>Details<textarea name="body" rows="4" required minLength="5" maxLength="4000"/></label><Button>Send question <ArrowRight size={16}/></Button></form></section>}
+    <div className="stack">{data.doubts.length ? data.doubts.map(doubt => <section className="panel detail" key={doubt._id}><span className={'pill ' + (doubt.reply ? 'green' : 'orange')}>{doubt.reply ? 'Answered' : 'Awaiting reply'}</span><h2>{doubt.title}</h2><small className="muted">{admin && doubt.student?.name + ' · '}{trackNames[doubt.track]} · {date(doubt.createdAt)}</small><p className="preserve">{doubt.body}</p>
+      {admin ? <form onSubmit={e => { e.preventDefault(); save('/doubts/' + doubt._id, 'PATCH', Object.fromEntries(new FormData(e.currentTarget))) }}><label>Instructor reply<textarea name="reply" defaultValue={doubt.reply} required minLength="3" maxLength="4000" rows="3"/></label><Button>Save reply</Button></form> : doubt.reply && <div className="submission-result"><strong>Instructor reply</strong><p className="preserve">{doubt.reply}</p></div>}</section>) : <Empty>No questions yet.</Empty>}</div>
+  </>
+}
+function Progress({ data }) {
+  return <><Heading title="My Progress" description="Review completed work, scores, and instructor feedback."/><Stats data={data}/><section className="panel detail"><h2>Submission history</h2>{data.submissions.length ? data.submissions.map(s => <div className="history" key={s._id}><div><strong>{s.content?.title ?? 'Course material'}</strong><small>{trackNames[s.content?.track]} · {date(s.submittedAt)}</small>{s.feedback && <p className="preserve">{s.feedback}</p>}</div><span className="pill green">{s.score != null ? s.score + '%' : s.content?.kind === 'note' ? 'Read' : 'Submitted'}</span></div>) : <Empty>No completed work yet.</Empty>}</section></>
+}
+function ContentEditor({ item, save, close }) {
+  const [kind, setKind] = useState(item?.kind ?? 'task')
+  const [questions, setQuestions] = useState(item?.questions?.length ? item.questions : [{ prompt: '', options: ['', ''], correct: 0 }])
+  const [error, setError] = useState('')
+  const change = (i, update) => setQuestions(questions.map((q, index) => index === i ? { ...q, ...update } : q))
+  async function submit(e) {
+    e.preventDefault()
+    setError('')
+    const fields = new FormData(e.currentTarget)
+    const file = fields.get('file')
+    const data = { title: fields.get('title'), description: fields.get('description'), body: fields.get('body') ?? '', track: item?.track ?? fields.get('track'), kind, questions, removeAttachment: fields.has('removeAttachment') }
+    if (file?.size) {
+      if (file.size > 2 * 1024 * 1024) { setError('Choose a file no larger than 2 MB.'); return }
+      try {
+        const encoded = await new Promise((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result.split(',')[1])
+          reader.onerror = () => reject(new Error('The file could not be read.'))
+          reader.readAsDataURL(file)
+        })
+        data.attachment = { name: file.name, type: file.type, data: encoded }
+      } catch (e) { setError(e.message); return }
+    }
+    if (await save('/content' + (item ? '/' + item._id : ''), item ? 'PATCH' : 'POST', data)) close()
+  }
+  return <><button className="text-button back" onClick={close}><ArrowLeft size={16}/> Course library</button><Heading title={item ? 'Edit material' : 'Add material'} description="Publish learning material to a track."/><section className="panel detail"><form onSubmit={submit}>
+    <div className="field-grid"><label>Type<select value={kind} disabled={!!item} onChange={e => setKind(e.target.value)}>{Object.entries(types).map(([key, x]) => <option key={key} value={key}>{x.single}</option>)}</select></label>
+    <label>Track<select name="track" defaultValue={item?.track} disabled={!!item}>{Object.entries(trackNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label></div>
+    <label>Title<input name="title" defaultValue={item?.title} required minLength="2" maxLength="120"/></label><label>Summary<textarea name="description" defaultValue={item?.description} required minLength="2" maxLength="500" rows="2"/></label>
+    <label>{kind === 'note' ? 'Note text' : 'Instructions'}<textarea name="body" defaultValue={item?.body} maxLength="15000" rows="4"/></label>
+    {kind === 'note' && <><label>Upload PDF or text file (up to 2 MB)<input name="file" type="file" accept=".pdf,.txt"/></label>{item?.attachment && <label className="radio"><input name="removeAttachment" type="checkbox"/>Remove {item.attachment.name}</label>}</>}
+    {kind === 'quiz' && <><h2>Questions</h2>{questions.map((q, i) => <fieldset key={i}><legend>Question {i + 1}</legend><label>Prompt<input value={q.prompt} required minLength="2" maxLength="500" onChange={e => change(i, { prompt: e.target.value })}/></label>
+      {q.options.map((option, j) => <label key={j}>Option {j + 1}<input value={option} required maxLength="250" onChange={e => change(i, { options: q.options.map((value, index) => index === j ? e.target.value : value) })}/></label>)}
+      <label>Correct answer<select value={q.correct} onChange={e => change(i, { correct: Number(e.target.value) })}>{q.options.map((_, j) => <option key={j} value={j}>Option {j + 1}</option>)}</select></label>
+      <div className="actions">{q.options.length < 6 && <Button secondary type="button" onClick={() => change(i, { options: [...q.options, ''] })}>Add option</Button>}
+      {q.options.length > 2 && <Button secondary type="button" onClick={() => change(i, { options: q.options.slice(0, -1), correct: Math.min(q.correct, q.options.length - 2) })}>Remove last option</Button>}
+      {questions.length > 1 && <button className="text-button" type="button" onClick={() => setQuestions(questions.filter((_, index) => index !== i))}>Remove question</button>}</div>
+      </fieldset>)}{questions.length < 30 && <Button secondary type="button" onClick={() => setQuestions([...questions, { prompt: '', options: ['', ''], correct: 0 }])}><Plus size={16}/> Add question</Button>}</>}
+    <ErrorText error={error}/><Button>{item ? 'Save changes' : 'Publish material'} <Check size={16}/></Button>
+  </form></section></>
+}
+function AdminLibrary({ data, save }) {
+  const [editor, setEditor] = useState(null)
+  const [filter, setFilter] = useState('')
+  if (editor) return <ContentEditor item={editor === 'new' ? null : editor} save={save} close={() => setEditor(null)}/>
+  return <><Heading title="Course Library" description="Create and manage tasks, projects, notes, and quizzes."><Button onClick={() => setEditor('new')}><Plus size={17}/> Add material</Button></Heading>
+    <section className="panel detail"><label>Filter by track<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All tracks</option>{Object.entries(trackNames).map(([key, name]) => <option value={key} key={key}>{name}</option>)}</select></label>
+      {data.content.filter(x => !filter || x.track === filter).map(item => <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{trackNames[item.track]} · {types[item.kind].single}</small></div><div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => { if (window.confirm('Archive this material and remove it from the student track?')) save('/content/' + item._id, 'DELETE') }}>Archive</button></div></div>)}
+      {!data.content.some(x => !filter || x.track === filter) && <Empty>No published material in this view.</Empty>}
+    </section></>
+}
+function Review({ data, save }) {
+  const [filter, setFilter] = useState('')
+  const submissions = data.submissions.filter(s => !filter || s.student?._id === filter)
+  return <><Heading title="Submissions" description="Review student work and share grades and feedback."/><section className="panel detail"><label>Filter by student<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All students</option>{data.students.map(s => <option value={s._id} key={s._id}>{s.name} ({s.email})</option>)}</select></label></section>
+    <div className="stack">{submissions.length ? submissions.map(s => <section className="panel detail" key={s._id}><h2>{s.content?.title ?? 'Course material'}</h2><small className="muted">{s.student?.name} · {trackNames[s.content?.track]} · {date(s.submittedAt)}</small>
+      {s.response && <p className="preserve">{s.response}</p>}
+      {['task', 'project'].includes(s.content?.kind) ? <form onSubmit={e => { e.preventDefault(); const fields = new FormData(e.currentTarget); save('/submissions/' + s._id, 'PATCH', { score: Number(fields.get('score')), feedback: fields.get('feedback') }) }}>
+        <label>Grade (%)<input name="score" type="number" min="0" max="100" required defaultValue={s.score}/></label><label>Feedback<textarea name="feedback" rows="3" maxLength="3000" defaultValue={s.feedback}/></label><Button>Save evaluation <Check size={16}/></Button>
+      </form> : <p>{s.score == null ? 'Marked as read' : 'Quiz score: ' + s.score + '%'}</p>}
+    </section>) : <Empty>No submissions in this view.</Empty>}</div></>
+}
+function Students({ data }) {
+  const [search, setSearch] = useState('')
+  const visible = data.students.filter(s => (s.name + ' ' + s.email).toLowerCase().includes(search.toLowerCase()))
+  return <><Heading title="Students" description="Track enrollment, completion, and performance."/><section className="panel detail"><label>Search students<input placeholder="Search by name or email" value={search} onChange={e => setSearch(e.target.value)}/></label>
+    {visible.length ? visible.map(s => {
+      const active = data.content.filter(item => item.track === s.track)
+      const done = data.submissions.filter(x => x.student?._id === s._id && active.some(item => item._id === x.content?._id))
+      const graded = done.filter(x => x.score != null)
+      return <div className="history" key={s._id}><div><strong>{s.name}</strong><small>{s.email} · {trackNames[s.track] ?? 'No track selected'}</small></div><div className="student-stat"><strong>{done.length}/{active.length} completed</strong><small>{graded.length ? Math.round(graded.reduce((n, x) => n + x.score, 0) / graded.length) + '% average' : 'No grades yet'}</small></div></div>
+    }) : <Empty>No matching students.</Empty>}
+  </section></>
+}
+function AdminOverview({ data, navigate }) {
+  return <><Heading title="Admin overview" description="Manage learning content and follow student performance."/><div className="metrics">
+    <Metric Icon={Users} tone="orange" label="Students" value={data.students.length} detail="Registered accounts"/>
+    <Metric Icon={BookOpen} tone="purple" label="Published material" value={data.content.length} detail="Across both tracks"/>
+    <Metric Icon={ClipboardList} tone="blue" label="Awaiting review" value={data.submissions.filter(s => s.score == null && ['task', 'project'].includes(s.content?.kind)).length} detail="Tasks and projects"/>
+    <Metric Icon={MessageCircle} tone="green" label="Open doubts" value={data.doubts.filter(x => !x.reply).length} detail="Questions awaiting a reply"/>
+  </div><section className="panel detail"><h2>Manage your workspace</h2><div className="actions"><Button onClick={() => navigate('Course Library')}>Course Library <ArrowRight size={16}/></Button><Button secondary onClick={() => navigate('Submissions')}>Review submissions</Button></div></section></>
+}
+function App() {
+  const [user, setUser] = useState(undefined)
+  const [data, setData] = useState(empty)
+  const [page, setPage] = useState('Overview')
+  const [openId, setOpenId] = useState(null)
+  const [menu, setMenu] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [busy, setBusy] = useState(false)
+  function navigate(next) { setPage(next); setOpenId(null); setMenu(false); setError(''); setSaved(false); window.scrollTo(0, 0) }
+  function open(item) { setOpenId(item._id); setError(''); setSaved(false); window.scrollTo(0, 0) }
+  function onSession(account) { setData(empty); setUser(account); navigate('Overview') }
+  useEffect(() => {
+    let active = true
+    async function loadSession() {
+      const current = await api('/me').catch(() => null)
+      if (active) setUser(current)
+    }
+    loadSession()
+    return () => { active = false }
+  }, [])
+  useEffect(() => {
+    if (!user?._id) return
+    let active = true
+    api('/workspace').then(value => { if (active) setData(value) }).catch(e => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [user?._id, user?.track])
+  async function save(path, method, payload) {
+    if (busy) return false
+    setBusy(true); setError(''); setSaved(false)
+    try {
+      await api(path, method, payload)
+      setData(await api('/workspace'))
+      setSaved(true)
+      return true
+    } catch (e) { setError(e.message); return false } finally { setBusy(false) }
+  }
+  async function update(payload) {
+    if (busy) return
+    setBusy(true); setError(''); setSaved(false)
+    try {
+      const account = await api('/me', 'PATCH', payload)
+      if (account.track !== user.track) {
+        setData(empty)
+        navigate('Overview')
+      }
+      setUser(account)
+      setSaved(true)
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  async function logout() {
+    try { await api('/logout', 'POST', {}); onSession(null) } catch (e) { setError(e.message) }
+  }
+  if (user === undefined) return <div className="loading"><Brand/><p>Opening your workspace…</p></div>
+  if (!user) return <Auth onSession={onSession}/>
+  const admin = user.role === 'admin'
+  const item = data.content.find(x => x._id === openId)
+  const kind = Object.keys(types).find(key => types[key].name === page)
+  const chosen = data.submissions.find(s => s.content?._id === item?._id)
+  const nav = admin ? adminNav : studentNav
+  let view
+  if (!admin && !user.track && page !== 'Profile') view = <><Heading title="Choose your learning track" description="Pick a track to start. You can switch in your profile."/><TrackPicker current={user.track} onPick={track => update({ track })}/></>
+  else if (item) view = <StudentItem item={item} submission={chosen} save={save} back={() => setOpenId(null)}/>
+  else if (page === 'Profile') view = <Profile user={user} update={update}/>
+  else if (page === 'Overview') view = admin ? <AdminOverview data={data} navigate={navigate}/> : <StudentOverview user={user} data={data} open={open} navigate={navigate}/>
+  else if (page === 'My Progress') view = <Progress data={data}/>
+  else if (page === 'Ask a Doubt' || page === 'Doubts') view = <Doubts data={data} admin={admin} save={save}/>
+  else if (page === 'Course Library') view = <AdminLibrary data={data} save={save}/>
+  else if (page === 'Submissions') view = <Review data={data} save={save}/>
+  else if (page === 'Students') view = <Students data={data}/>
+  else if (kind) {
+    const items = data.content.filter(x => x.kind === kind)
+    view = <><Heading title={page} description={'Explore ' + page.toLowerCase() + ' for ' + trackNames[user.track] + '.'}/><section className="panel detail">{items.length ? items.map(x => <ItemRow key={x._id} item={x} submission={data.submissions.find(s => s.content?._id === x._id)} onOpen={() => open(x)}/>) : <Empty>No {page.toLowerCase()} published for this track yet.</Empty>}</section></>
+  }
+  return <div className="shell">{menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Close navigation"/>}
+    <aside className={'sidebar ' + (menu ? 'menu-open' : '')}><Brand/><div className="side-content"><p className="nav-label">{admin ? 'ADMIN WORKSPACE' : 'WORKSPACE'}</p>
+      <nav aria-label="Workspace">{nav.map(([name, Icon]) => <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => navigate(name)}><Icon size={18}/>{name}{page === name && <span/>}</button>)}</nav>
+      <p className="nav-label account-label">ACCOUNT</p><nav aria-label="Account"><button onClick={() => navigate('Profile')} aria-current={page === 'Profile' ? 'page' : undefined}><Settings size={18}/> Profile</button></nav></div>
+      {!admin && <div className="help-card"><span className="tile orange"><CircleHelp size={18}/></span><strong>Need a hand?</strong><small>Get help from your instructor.</small><button className="text-button" onClick={() => navigate('Ask a Doubt')}>Ask a doubt <ArrowUpRight size={15}/></button></div>}
+      <div className="side-footer"><CosmodexLink className="source-link"/><button onClick={logout}><LogOut size={17}/> Sign out</button></div>
+    </aside>
+    <div className="work-area"><header className="topbar"><div className="breadcrumb"><button className="mobile-menu icon-button" aria-label="Toggle menu" onClick={() => setMenu(!menu)}>{menu ? <X size={21}/> : <Menu size={21}/>}</button><span>{admin ? 'Admin' : 'Workspace'}</span><ChevronRight size={15}/><strong>{page}</strong></div>
+      <div className="top-right"><button className="user-button" onClick={() => navigate('Profile')} aria-label="Open profile"><span className="avatar">{initials(user.name)}</span><span className="user-copy"><strong>{user.name}</strong><small>{admin ? 'Admin' : 'Student'}</small></span><ChevronDown size={15}/></button></div></header>
+      <main className="main-content"><ErrorText error={error}/>{busy && <p className="status" role="status">Saving…</p>}{saved && <p className="status" role="status">Saved successfully.</p>}{view}</main>
+    </div>
+  </div>
+}
+createRoot(document.getElementById('root')).render(<App/>)

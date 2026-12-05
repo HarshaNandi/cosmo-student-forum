@@ -52,13 +52,14 @@ api.post('/register', async (req, res) => {
   if (!tracks.includes(track)) fail(400, 'Choose a learning track to sign up.')
   session(res, await User.create({ name, email, track, password: await bcrypt.hash(password, 12) }))
 })
-api.post('/login', async (req, res) => {
+api.post(['/login', '/admin/login'], async (req, res) => {
   const email = string(req.body.email, 254, 1).toLowerCase()
   const password = req.body.password
   if (typeof password !== 'string' || Buffer.byteLength(password) > 72) fail(401, 'Email or password is incorrect.')
   const user = await User.findOne({ email }).select('+password')
   const matches = await bcrypt.compare(password, user?.password ?? '$2b$12$tU5cP0jdb9zDtfeSKzPov.7kYcF1FPtFdEhwYvF9.34oJrC7IGjEe')
   if (!user?.password || !matches) fail(401, 'Email or password is incorrect.')
+  if (req.path === '/admin/login' && user.role !== 'admin') fail(403, 'Use a Cosmodex admin account.')
   session(res, user)
 })
 api.post('/logout', (req, res) => res.clearCookie(cookie, cookieOptions()).json({ ok: true }))

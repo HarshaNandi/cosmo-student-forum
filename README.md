@@ -8,7 +8,7 @@ Use Node.js 22 or later. Run `npm ci`, copy `.env.example` to `.env`, and set `M
 
 Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your local `.env` and run `npm run seed` to create the admin. The seed command does not change existing passwords or promote a student account.
 
-Run `npm run dev` and open http://localhost:3000. Students choose Web Development or Machine Learning first, then sign up. Returning students and admins can log in from the track selection page. The administrator signs in with the account created by the seed command.
+Run `npm run dev` and open http://localhost:3000. Students choose Web Development or Machine Learning first, then sign up. Returning students and admins can log in from the track selection page. Open `/admin` or select **Admin portal** on the welcome page and sign in with the account created by the seed command.
 
 
 ## Deploy on Netlify
@@ -18,7 +18,7 @@ Run `npm run dev` and open http://localhost:3000. Students choose Web Developmen
 3. Add `MONGODB_URI` and `JWT_SECRET` as runtime environment variables available to Netlify Functions. Keep `.env` and the seed credentials local.
 4. Run the seed command locally against the same Atlas database to provision the first admin. Sign in as the admin and publish your course material.
 5. Deploy from Netlify. The checked-in `netlify.toml` builds `dist`, bundles the Express API as a Netlify Function, and routes `/api/*` to it. Deploy from source so both the frontend and the Functions are built.
-6. On the deployed site, select a track, create a student account, and submit sample work. Sign in as the seeded administrator to check that the submission appears and can be graded.
+6. On the deployed site, select a track, create a student account, and submit sample work. Open `/admin` and sign in as the seeded administrator to check that the submission appears and can be graded.
 
 ## Workflows
 

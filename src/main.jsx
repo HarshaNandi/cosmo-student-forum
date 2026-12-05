@@ -32,8 +32,8 @@ function ErrorText({ error }) { return error && <p className="error" role="alert
 function Button({ children, secondary = false, ...props }) {
   return <button className={secondary ? 'button secondary' : 'button'} {...props}>{children}</button>
 }
-function Auth({ onSession }) {
-  const [screen, setScreen] = useState('tracks')
+function Auth({ onSession, adminPortal }) {
+  const [screen, setScreen] = useState(adminPortal ? 'login' : 'tracks')
   const [track, setTrack] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -64,23 +64,25 @@ function Auth({ onSession }) {
         <TrackPicker current={track} onPick={next => { setTrack(next); show('signup') }}/>
         <p>Already have an account? <button type="button" className="text-button" disabled={busy} onClick={() => show('login')}>Log in</button></p>
       </> : <>
-        <button type="button" className="text-button" disabled={busy} onClick={() => show('tracks')}><ArrowLeft size={16}/>{signup ? 'Change track' : 'Back to tracks'}</button>
-        <h2>{signup ? 'Create your account' : 'Log in to Cosmodex'}</h2>
-        {signup ? <span className="auth-track pill orange">{trackNames[track]}</span> : <p className="muted">Use your student or admin account.</p>}
+        {adminPortal ? <a className="text-button" href="/"><ArrowLeft size={16}/> Student portal</a> :
+          <button type="button" className="text-button" disabled={busy} onClick={() => show('tracks')}><ArrowLeft size={16}/>{signup ? 'Change track' : 'Back to tracks'}</button>}
+        <h2>{adminPortal ? 'Admin portal' : signup ? 'Create your account' : 'Log in to Cosmodex'}</h2>
+        {signup ? <span className="auth-track pill orange">{trackNames[track]}</span> : <p className="muted">{adminPortal ? 'Log in with your Cosmodex admin account.' : 'Use your Cosmodex account.'}</p>}
         <form key={screen} onSubmit={e => {
           e.preventDefault()
           const fields = Object.fromEntries(new FormData(e.currentTarget))
-          send(signup ? '/register' : '/login', signup ? { ...fields, track } : fields)
+          const endpoint = adminPortal ? '/admin/login' : signup ? '/register' : '/login'
+          send(endpoint, signup ? { ...fields, track } : fields)
         }}>
           {signup && <label>Full name<input name="name" required minLength="2" maxLength="80" autoComplete="name"/></label>}
           <label>Email<input name="email" type="email" required autoComplete="email"/></label>
           <label>Password<input name="password" type="password" required minLength={signup ? 8 : undefined} autoComplete={signup ? 'new-password' : 'current-password'}/></label>
           <Button disabled={busy}>{signup ? 'Sign up' : 'Log in'} <ArrowRight size={17}/></Button>
         </form>
-        <p>{signup ? 'Already have an account?' : 'New to Cosmodex?'} <button type="button" className="text-button" disabled={busy} onClick={() => show(signup ? 'login' : 'tracks')}>{signup ? 'Log in' : 'Sign up'}</button></p>
+        {!adminPortal && <p>{signup ? 'Already have an account?' : 'New to Cosmodex?'} <button type="button" className="text-button" disabled={busy} onClick={() => show(signup ? 'login' : 'tracks')}>{signup ? 'Log in' : 'Sign up'}</button></p>}
       </>}
       <ErrorText error={error}/>
-      <CosmodexLink className="text-button"/>
+      <div className="actions"><CosmodexLink className="text-button"/>{!adminPortal && <a className="text-button" href="/admin">Admin portal <ArrowUpRight size={15}/></a>}</div>
     </div></main>
   </div>
 }
@@ -245,6 +247,7 @@ function AdminOverview({ data, navigate }) {
   </div><section className="panel detail"><h2>Manage your workspace</h2><div className="actions"><Button onClick={() => navigate('Course Library')}>Course Library <ArrowRight size={16}/></Button><Button secondary onClick={() => navigate('Submissions')}>Review submissions</Button></div></section></>
 }
 function App() {
+  const adminPortal = /^\/admin\/?$/.test(window.location.pathname)
   const [user, setUser] = useState(undefined)
   const [data, setData] = useState(empty)
   const [page, setPage] = useState('Overview')
@@ -255,7 +258,12 @@ function App() {
   const [busy, setBusy] = useState(false)
   function navigate(next) { setPage(next); setOpenId(null); setMenu(false); setError(''); setSaved(false); window.scrollTo(0, 0) }
   function open(item) { setOpenId(item._id); setError(''); setSaved(false); window.scrollTo(0, 0) }
-  function onSession(account) { setData(empty); setUser(account); navigate('Overview') }
+  function onSession(account) {
+    if (account?.role === 'admin' && !adminPortal) window.history.replaceState(null, '', '/admin')
+    setData(empty)
+    setUser(account)
+    navigate('Overview')
+  }
   useEffect(() => {
     let active = true
     async function loadSession() {
@@ -266,11 +274,11 @@ function App() {
     return () => { active = false }
   }, [])
   useEffect(() => {
-    if (!user?._id) return
+    if (!user?._id || (adminPortal && user.role !== 'admin')) return
     let active = true
     api('/workspace').then(value => { if (active) setData(value) }).catch(e => { if (active) setError(e.message) })
     return () => { active = false }
-  }, [user?._id, user?.track])
+  }, [adminPortal, user?._id, user?.track, user?.role])
   async function save(path, method, payload) {
     if (busy) return false
     setBusy(true); setError(''); setSaved(false)
@@ -298,7 +306,7 @@ function App() {
     try { await api('/logout', 'POST', {}); onSession(null) } catch (e) { setError(e.message) }
   }
   if (user === undefined) return <div className="loading"><Brand/><p>Opening your workspace…</p></div>
-  if (!user) return <Auth onSession={onSession}/>
+  if (!user || (adminPortal && user.role !== 'admin')) return <Auth adminPortal={adminPortal} onSession={onSession}/>
   const admin = user.role === 'admin'
   const item = data.content.find(x => x._id === openId)
   const kind = Object.keys(types).find(key => types[key].name === page)

@@ -15,7 +15,7 @@ const types = {
 const readingMaterial = kind => kind === 'note' || kind === 'module'
 const attachmentAccept = Object.keys(attachmentTypes).map(ext => '.' + ext).join(',')
 const empty = { content: [], submissions: [], doubts: [], students: [] }
-const studentNav = [['Overview', LayoutDashboard], ...Object.values(types).map(x => [x.name, x.Icon]), ['My Progress', ChartNoAxesColumnIncreasing], ['Ask a Doubt', MessageCircle]]
+const studentNav = [['Overview', LayoutDashboard], ['Personal Tasks', Target], ...Object.values(types).map(x => [x.name, x.Icon]), ['My Progress', ChartNoAxesColumnIncreasing], ['Ask a Doubt', MessageCircle]]
 const adminNav = [['Overview', LayoutDashboard], ['Course Library', BookOpen], ['Submissions', ClipboardList], ['Students', Users], ['Doubts', MessageCircle]]
 const initials = name => name.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()
 const date = value => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
@@ -136,18 +136,31 @@ function StudentOverview({ user, data, open, navigate }) {
       <button className="text-button activity-link" onClick={() => navigate('My Progress')}>View progress <ArrowRight size={15}/></button>
     </section></div></>
 }
+function PersonalTasks({ data, open }) {
+  const tasks = data.content.filter(item => item.assignedStudentId)
+  const submissions = new Map(data.submissions.map(submission => [submission.content?._id, submission]))
+  return <>
+    <Heading title="Personal Tasks" description="Open an assignment and submit your answer to complete it."/>
+    {[['To do', false, 'No personal tasks to do.'], ['Completed', true, 'No personal tasks completed yet.']].map(([title, completed, emptyMessage]) => {
+      const items = tasks.filter(task => submissions.has(task._id) === completed)
+      return <section className="panel detail" key={title}><h2>{title}</h2>
+        {items.length ? items.map(task => <ItemRow key={task._id} item={task} submission={submissions.get(task._id)} onOpen={() => open(task)}/>) : <Empty>{emptyMessage}</Empty>}
+      </section>
+    })}
+  </>
+}
 function StudentItem({ item, submission, save, back }) {
   const { Icon, tone, single } = types[item.kind]
   return <><button className="text-button back" onClick={back}><ArrowLeft size={16}/> Back</button><div className="welcome"><div className={'tile ' + tone}><Icon size={21}/></div><h1>{item.title}</h1><p>{item.description}</p></div><section className="panel detail">
     {item.body && <p className="preserve">{item.body}</p>}
     {item.attachment && <a className="button secondary download" href={'/api/content/' + item._id + '/attachment'}><ArrowDownToLine size={17}/> Download {item.attachment.name}</a>}
-    {submission ? <div className="submission-result"><strong>{submission.score != null ? 'Score: ' + submission.score + '%' : readingMaterial(item.kind) ? 'Marked as read' : 'Submitted for review'}</strong>
+    {submission ? <div className="submission-result"><strong>{submission.score != null ? 'Score: ' + submission.score + '%' : readingMaterial(item.kind) ? 'Marked as read' : item.assignedStudentId ? 'Completed · submitted for review' : 'Submitted for review'}</strong>
       {submission.response && <p className="preserve">{submission.response}</p>}{submission.feedback && <><h3>Instructor feedback</h3><p className="preserve">{submission.feedback}</p></>}
       {item.kind === 'quiz' && <p>Your quiz attempt has been recorded.</p>}</div> :
       <form key={item._id} onSubmit={e => { e.preventDefault(); const fields = new FormData(e.currentTarget); save('/content/' + item._id + '/submit', 'POST', item.kind === 'quiz' ? { answers: item.questions.map((_, i) => Number(fields.get('q' + i))) } : { response: fields.get('response') }) }}>
         {item.kind === 'quiz' && item.questions.map((q, i) => <fieldset key={q._id}><legend>{i + 1}. {q.prompt}</legend>{q.options.map((option, j) => <label className="radio" key={j}><input type="radio" required name={'q' + i} value={j}/>{option}</label>)}</fieldset>)}
         {['task', 'project'].includes(item.kind) && <label>Your submission<textarea required minLength="3" maxLength="15000" placeholder="Paste a link or write your response…" name="response" rows="5"/></label>}
-        <Button>{readingMaterial(item.kind) ? 'Mark as read' : 'Submit ' + single.toLowerCase()} <Check size={16}/></Button>
+        <Button>{readingMaterial(item.kind) ? 'Mark as read' : item.assignedStudentId ? 'Submit answer' : 'Submit ' + single.toLowerCase()} <Check size={16}/></Button>
       </form>}
   </section></>
 }
@@ -391,6 +404,7 @@ function App() {
   else if (item) view = <StudentItem item={item} submission={chosen} save={save} back={() => setOpenId(null)}/>
   else if (page === 'Profile') view = <Profile user={user} update={update}/>
   else if (page === 'Overview') view = admin ? <AdminOverview data={data} navigate={navigate}/> : <StudentOverview user={user} data={data} open={open} navigate={navigate}/>
+  else if (page === 'Personal Tasks') view = <PersonalTasks data={data} open={open}/>
   else if (page === 'My Progress') view = <Progress data={data}/>
   else if (page === 'Ask a Doubt' || page === 'Doubts') view = <Doubts data={data} admin={admin} save={save}/>
   else if (page === 'Course Library') view = <AdminLibrary data={data} save={save}/>

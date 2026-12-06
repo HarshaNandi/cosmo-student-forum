@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, CalendarDays, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, Layers, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Plus, Settings, Swords, Target, Users, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, CalendarDays, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, FolderKanban, GraduationCap, Layers, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Plus, Settings, Swords, Target, Users, X } from 'lucide-react'
 import { attachmentTypes, maxAttachmentBytes } from '../shared/attachments.js'
 import './style.css'
 
@@ -61,7 +61,11 @@ function Auth({ onSession, adminPortal }) {
   }
 
   return <div className="auth-page">
-    <div className="auth-art"><Brand/><div><p className="eyebrow">COSMODEX LEARNING</p><h1>Build skills.<br/>Go further<span>.</span></h1><p>Hands-on learning in web development and machine learning.</p></div><div className="auth-grid"/></div>
+    <header className="auth-intro">
+      <Brand/>
+      <div><h1>{adminPortal ? 'Instructor workspace' : 'Student workspace'}</h1>
+        <p>{adminPortal ? 'Manage course material, review submissions, and support your students.' : 'Course material, assignments, and feedback for your Cosmodex learning track.'}</p></div>
+    </header>
     <main className="auth-form"><div className="auth-card">
       {screen === 'tracks' ? <>
         <h2>Choose your learning track</h2>
@@ -131,17 +135,22 @@ function ItemRow({ item, submission, onOpen }) {
 }
 function Hero({ user, data, open, navigate }) {
   const next = data.content.find(x => !data.submissions.some(s => s.content?._id === x._id))
-  return <section className="hero"><div className="hero-copy"><div className="eyebrow"><span/> CURRENT TRACK</div><h2>{trackNames[user.track]}</h2><p>{user.track === 'web' ? 'Build modern websites, one project at a time.' : 'Turn data into predictions, one project at a time.'}</p><Button onClick={() => next ? open(next) : navigate('My Progress')}>{next ? 'Continue learning' : 'View progress'} <ArrowRight size={17}/></Button></div>
-    <div className="hero-visual" aria-hidden="true"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-orbit orbit-three"/><div className="hero-code">{user.track === 'web' ? <CodeXml size={62} strokeWidth={1.4}/> : <BrainCircuit size={62} strokeWidth={1.4}/>}</div><div className="hero-chip hc-one"><Command size={19}/></div><div className="hero-chip hc-two"><span>✦</span></div><div className="hero-chip hc-three"><span>+</span></div><div className="hero-dot hd-one"/><div className="hero-dot hd-two"/><div className="hero-dot hd-three"/></div>
+  return <section className="hero" aria-label="Current learning track">
+    <div>
+      <p className="track-label">Your learning track</p>
+      <h2>{trackNames[user.track]}</h2>
+      {next && <p className="hero-next">Next up: {next.title}</p>}
+    </div>
+    <Button onClick={() => next ? open(next) : navigate('My Progress')}>{next ? 'Continue learning' : 'View progress'} <ArrowRight size={17}/></Button>
   </section>
 }
 function StudentOverview({ user, data, open, navigate }) {
   const next = data.content.filter(x => !data.submissions.some(s => s.content?._id === x._id)).slice(0, 3)
-  return <><div className="welcome"><p className="eyebrow">LEARNING DASHBOARD</p><h1>Welcome back, {user.name.split(' ')[0]}<span>.</span></h1><p>Here’s what’s happening in your learning journey.</p></div>
+  return <><div className="welcome"><h1>Welcome back, {user.name.split(' ')[0]}.</h1></div>
     <Hero user={user} data={data} open={open} navigate={navigate}/><Stats data={data}/>
-    <div className="dashboard-bottom"><section className="panel"><div className="panel-head"><div><h2>Up next</h2><p>Pick up where you left off.</p></div><button className="text-button" onClick={() => navigate('Tasks')}>View tasks <ArrowUpRight size={15}/></button></div>
+    <div className="dashboard-bottom"><section className="panel"><div className="panel-head"><div><h2>Up next</h2></div><button className="text-button" onClick={() => navigate('Tasks')}>View tasks <ArrowUpRight size={15}/></button></div>
       {next.length ? next.map(item => <ItemRow key={item._id} item={item} onOpen={() => open(item)}/>) : <Empty>{data.content.length ? 'You’re caught up on published material.' : 'Your instructor hasn’t published material for this track yet.'}</Empty>}
-    </section><section className="panel activity"><div className="panel-head"><div><h2>Recent activity</h2><p>Your latest learning milestones.</p></div></div>
+    </section><section className="panel activity"><div className="panel-head"><div><h2>Recent activity</h2></div></div>
       {data.submissions.length ? data.submissions.slice(0, 4).map(s => <div className="activity-row" key={s._id}><span className="tile green"><Check size={17}/></span><div><strong>{s.content?.title ?? 'Course material'}</strong><small>{s.score != null ? 'Scored ' + s.score + '%' : readingMaterial(s.content?.kind) ? 'Read' : 'Submitted'} · {date(s.updatedAt)}</small></div></div>) : <Empty>Activity will appear after your first submission.</Empty>}
       <button className="text-button activity-link" onClick={() => navigate('My Progress')}>View progress <ArrowRight size={15}/></button>
     </section></div></>
@@ -557,15 +566,15 @@ function App() {
     </>
   }
   return <div className="shell">{menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Close navigation"/>}
-    <aside className={'sidebar ' + (menu ? 'menu-open' : '')}><Brand/><div className="side-content"><p className="nav-label">{admin ? 'ADMIN WORKSPACE' : 'WORKSPACE'}</p>
+    <aside className={'sidebar ' + (menu ? 'menu-open' : '')}><Brand/><div className="side-content"><p className="nav-label">{admin ? 'Admin workspace' : 'Workspace'}</p>
       <nav aria-label="Workspace">{nav.map(([name, Icon]) => <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => navigate(name)}><Icon size={18}/>{name}{page === name && <span/>}</button>)}</nav>
-      {!admin && <><p className="nav-label account-label">COSMODEX.IN</p>
+      {!admin && <><p className="nav-label account-label">Cosmodex.in</p>
         <nav aria-label="Cosmodex resources">
           <a className="nav-external" href="https://cosmodex.in/learn" target="_blank" rel="noopener noreferrer"><BookOpen size={18}/> Courses <ArrowUpRight size={14} aria-hidden="true"/></a>
           <a className="nav-external" href="https://cosmodex.in/battle" target="_blank" rel="noopener noreferrer"><Swords size={18}/> Battle Arena <ArrowUpRight size={14} aria-hidden="true"/></a>
         </nav></>}
-      <p className="nav-label account-label">ACCOUNT</p><nav aria-label="Account"><button onClick={() => navigate('Profile')} aria-current={page === 'Profile' ? 'page' : undefined}><Settings size={18}/> Profile</button></nav></div>
-      {!admin && <div className="help-card"><span className="tile orange"><CircleHelp size={18}/></span><strong>Need a hand?</strong><small>Get help from your instructor.</small><button className="text-button" onClick={() => navigate('Ask a Doubt')}>Ask a doubt <ArrowUpRight size={15}/></button></div>}
+      <p className="nav-label account-label">Account</p><nav aria-label="Account"><button onClick={() => navigate('Profile')} aria-current={page === 'Profile' ? 'page' : undefined}><Settings size={18}/> Profile</button></nav></div>
+      {!admin && <div className="help-card"><span className="tile orange"><CircleHelp size={18}/></span><strong>Need help?</strong><button className="text-button" onClick={() => navigate('Ask a Doubt')}>Ask a doubt <ArrowUpRight size={15}/></button></div>}
       <div className="side-footer"><CosmodexLink className="source-link"/><button onClick={logout}><LogOut size={17}/> Sign out</button></div>
     </aside>
     <div className="work-area"><header className="topbar"><div className="breadcrumb"><button className="mobile-menu icon-button" aria-label="Toggle menu" onClick={() => setMenu(!menu)}>{menu ? <X size={21}/> : <Menu size={21}/>}</button><span>{admin ? 'Admin' : 'Workspace'}</span><ChevronRight size={15}/><strong>{page}</strong></div>

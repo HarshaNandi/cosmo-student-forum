@@ -1,33 +1,26 @@
 # Cosmodex
 
-Cosmodex is a MERN learning portal for Web Development and Machine Learning. It uses React and Vite for the frontend, Express and Node.js for the API, and MongoDB via Mongoose.
+Cosmodex is a learning portal for Web Development and Machine Learning. It uses React and Vite for the frontend, Express and Node.js for the API, and PostgreSQL via node-postgres.
 
 ## Run locally
 
-Use Node.js 22 or later. Run `npm ci`, copy `.env.example` to `.env`, and set `MONGODB_URI` to your MongoDB database and `JWT_SECRET` to a random secret with at least 32 characters. Generate a secret with `openssl rand -hex 32`.
+Use Node.js 22 or later. Run `npm ci`, copy `.env.example` to `.env`, and set `DATABASE_URL` to a PostgreSQL connection string. Generate a session secret with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and set it as `JWT_SECRET`.
 
-Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your local `.env` and run `npm run seed` to create the admin. The seed command does not change existing passwords or promote a student account.
+Run `npm run dev` and open http://localhost:3000. Students choose their track before signing up. To create your first admin from a terminal, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your local environment and run `npm run seed`. Then open `/admin`.
 
-Run `npm run dev` and open http://localhost:3000. Students choose Web Development or Machine Learning first, then sign up. Returning students and admins can log in from the track selection page. Open `/admin` or select **Admin portal** on the welcome page and sign in with the account created by the seed command.
+## Deploy on Netlify with Neon
 
+1. Create a Neon project. Open **Connect**, select the database and its owner role, turn on **Connection pooling**, and copy the complete connection string. Keep the TLS options Neon provides.
+2. Import the GitHub repository in Netlify and select `main`. Leave the build command as `npm run build` and the publish directory as `dist`. The checked-in `netlify.toml` configures the API function.
+3. Under **Keys and secrets**, add `DATABASE_URL` with the Neon string and `JWT_SECRET` with a freshly generated secret of at least 32 characters. Set the **Production** values and include **Functions** if your plan lets you pick scopes.
+4. To create the first admin without a local checkout, also set production `ADMIN_EMAIL` and `ADMIN_PASSWORD` with a private password of at least 12 characters and at most 72 bytes. Deploy and visit `/admin`. The API creates the tables and admin account on its first request. Use an email that hasn't been registered as a student. After verifying admin login, remove both setup variables and redeploy. Removing them preserves the admin account.
+5. On the live site, select a track and sign up with a student account. In the admin portal, verify the student appears under **Students**.
 
-## Deploy on Netlify
+Use a database role that can create tables and indexes in the target database because Cosmodex initializes the schema. The API logs database error codes without logging the connection string. When changing a production environment variable, rebuild to apply it.
 
-1. Create a MongoDB Atlas database user with read/write access to the Cosmodex database. Configure the Atlas network access list for your Netlify Functions' outbound connectivity.
-2. Put this project in a repository and import it using **Add new site → Import an existing project** in Netlify. Use the project root as the base directory.
-3. Add `MONGODB_URI` and `JWT_SECRET` as runtime environment variables available to Netlify Functions. Keep `.env` and the seed credentials local.
-4. Run the seed command locally against the same Atlas database to provision the first admin. Sign in as the admin and publish your course material.
-5. Deploy from Netlify. The checked-in `netlify.toml` builds `dist`, bundles the Express API as a Netlify Function, and routes `/api/*` to it. Deploy from source so both the frontend and the Functions are built.
-6. On the deployed site, select a track, create a student account, and submit sample work. Open `/admin` and sign in as the seeded administrator to check that the submission appears and can be graded.
+## Existing data
 
-## Troubleshoot a Netlify deployment
-
-After changing a production environment variable, rebuild the production branch so the Functions pick up the new settings. Verify the build under **Manage → Build and deploy → Deploys**.
-
-If the site loads but login returns HTTP 500, open **Manage → Functions → api** and check the latest logs:
-
-- `MongooseServerSelectionError` indicates the driver could not select an Atlas server. Check the cluster status, hostname, and Atlas IP access list.
-- `MongoServerError 8000` can indicate a database authentication failure. Verify the Atlas database user's credentials in Netlify's production `MONGODB_URI`, URL-encode special characters in the password, and check the authentication database. Atlas password users typically authenticate against `admin`.
+Neon starts with an empty PostgreSQL database. Previous MongoDB accounts, notes, submissions, and doubts require a separate data migration. The previous database is untouched.
 
 ## Workflows
 

@@ -2,8 +2,8 @@ import express from 'express'
 import cookieParser from 'cookie-parser'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import mongoose from 'mongoose'
-import { connect, User, Content, Submission, Doubt, tracks, kinds } from './models.js'
+import { randomUUID } from 'node:crypto'
+import { connect, isId, one, provisionAdmin, query, tracks, kinds } from './db.js'
 
 const api = express.Router()
 let database
@@ -22,8 +22,8 @@ function session(res, user) {
   res.cookie(cookie, token, { ...cookieOptions(), maxAge: 7 * 86400000 }).json(safeUser(user))
 }
 function safeContent(item, admin) {
-  const { attachment, questions, ...fields } = item.toObject()
-  return { ...fields, attachment: attachment?.name ? { name: attachment.name } : undefined,
+  const { id, attachment, questions, ...fields } = item
+  return { _id: id, ...fields, attachment: attachment?.name ? { name: attachment.name } : undefined,
     questions: questions.map(({ _id, prompt, options, correct }) => ({ _id, prompt, options, ...(admin ? { correct } : {}) })) }
 }
 
@@ -37,18 +37,12 @@ api.use(async (req, res, next) => {
     if (req.get('sec-fetch-site') === 'cross-site' || (origin && new URL(origin).host !== req.get('x-forwarded-host') && new URL(origin).host !== req.get('host'))) fail(403, 'Use this site to perform that action.')
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) fail(503, 'The server needs a JWT secret of at least 32 characters.')
-  database ??= connect().catch(error => {
+  database ??= connect().then(async () => {
+    if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+      await provisionAdmin(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD)
+    }
+  }).catch(error => {
     database = undefined
-    const uri = process.env.MONGODB_URI ?? ''
-    const format = uri.startsWith('mongodb+srv://') ? 'SRV' : uri.startsWith('mongodb://') ? 'direct' : 'missing or invalid'
-    const hostname = error.hostname ?? error.cause?.hostname
-    const atlasHostname = typeof hostname === 'string' && /^(?:_mongodb\._tcp\.)?(?:[a-z0-9-]+\.)+mongodb\.net\.?$/i.test(hostname)
-    const category = /bad auth|authentication failed/i.test(error.message) ? 'database authentication rejected' : 'connection failed'
-    const frames = (error.stack ?? '').split('\n').slice(1)
-      .filter(line => /^\s+at (?:[\w.$<> ]+ \()?[/\w.:-]+:\d+:\d+\)?$/.test(line))
-      .slice(0, 5).map(line => line.trim())
-    console.error('Atlas connection diagnostic', { format, category, hostname: atlasHostname ? hostname : undefined })
-    if (frames.length) console.error('Atlas connection frames', frames.join(' | '))
     throw error
   })
   await database
@@ -63,23 +57,30 @@ api.post('/register', async (req, res) => {
   if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) fail(400, 'Use a password of at least 8 characters and at most 72 bytes.')
   const { track } = req.body
   if (!tracks.includes(track)) fail(400, 'Choose a learning track to sign up.')
-  session(res, await User.create({ name, email, track, password: await bcrypt.hash(password, 12) }))
+  const user = await one(
+    'INSERT INTO users (id, name, email, track, password) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email, track, bio, role',
+    [randomUUID(), name, email, track, await bcrypt.hash(password, 12)]
+  )
+  session(res, user)
 })
-api.post(['/login', '/admin/login'], async (req, res) => {
+const login = (adminPortal = false) => async (req, res) => {
   const email = string(req.body.email, 254, 1).toLowerCase()
   const password = req.body.password
   if (typeof password !== 'string' || Buffer.byteLength(password) > 72) fail(401, 'Email or password is incorrect.')
-  const user = await User.findOne({ email }).select('+password')
+  const user = await one('SELECT id, name, email, track, bio, role, password FROM users WHERE email = $1', [email])
   const matches = await bcrypt.compare(password, user?.password ?? '$2b$12$tU5cP0jdb9zDtfeSKzPov.7kYcF1FPtFdEhwYvF9.34oJrC7IGjEe')
   if (!user?.password || !matches) fail(401, 'Email or password is incorrect.')
-  if (req.path === '/admin/login' && user.role !== 'admin') fail(403, 'Use a Cosmodex admin account.')
+  if (adminPortal && user.role !== 'admin') fail(403, 'Use a Cosmodex admin account.')
   session(res, user)
-})
+}
+api.post('/login', login())
+api.post('/admin/login', login(true))
 api.post('/logout', (req, res) => res.clearCookie(cookie, cookieOptions()).json({ ok: true }))
 api.use(async (req, res, next) => {
   let id
   try { id = jwt.verify(req.cookies[cookie], process.env.JWT_SECRET, { algorithms: ['HS256'] }).sub } catch { fail(401, 'Sign in to continue.') }
-  req.user = await User.findById(id)
+  if (!isId(id)) fail(401, 'Sign in to continue.')
+  req.user = await one('SELECT id, name, email, track, bio, role FROM users WHERE id = $1', [id])
   if (!req.user) fail(401, 'Sign in to continue.')
   next()
 })
@@ -88,31 +89,46 @@ const studentOnly = (req, res, next) => { if (req.user.role !== 'student') fail(
 api.get('/me', (req, res) => res.json(safeUser(req.user)))
 api.patch('/me', async (req, res) => {
   const { name, bio, track } = req.body
-  if (name !== undefined) req.user.name = string(name, 80, 2)
-  if (bio !== undefined) req.user.bio = string(bio, 600)
-  if (track !== undefined) {
-    if (req.user.role !== 'student' || !tracks.includes(track)) fail(400, 'Choose a valid learning track.')
-    req.user.track = track
-  }
-  await req.user.save()
-  res.json(safeUser(req.user))
+  if (track !== undefined && (req.user.role !== 'student' || !tracks.includes(track))) fail(400, 'Choose a valid learning track.')
+  const user = await one(
+    'UPDATE users SET name = COALESCE($2, name), bio = COALESCE($3, bio), track = COALESCE($4, track) WHERE id = $1 RETURNING id, name, email, track, bio, role',
+    [req.user.id, name === undefined ? null : string(name, 80, 2), bio === undefined ? null : string(bio, 600), track ?? null]
+  )
+  res.json(safeUser(user))
 })
 api.get('/workspace', async (req, res) => {
   const admin = req.user.role === 'admin'
   const [content, submissions, doubts, students] = await Promise.all([
-    Content.find(admin ? { archived: false } : { track: req.user.track ?? null, archived: false }).select('-attachment.data').sort({ createdAt: 1 }),
-    Submission.find(admin ? {} : { student: req.user.id }).populate('content', 'title kind track archived').populate('student', 'name email').sort({ updatedAt: -1 }),
-    Doubt.find(admin ? {} : { student: req.user.id }).populate('student', 'name email').sort({ createdAt: -1 }),
-    admin ? User.find({ role: 'student' }).select('name email track createdAt').sort({ createdAt: -1 }) : []
+    query(`
+      SELECT id, title, description, body, track, kind, questions, archived,
+        attachment - 'data' AS attachment, created_at AS "createdAt", updated_at AS "updatedAt"
+      FROM content WHERE NOT archived AND ($1 OR track = $2) ORDER BY created_at, id
+    `, [admin, req.user.track]),
+    query(`
+      SELECT s.id AS "_id", s.response, s.answers, s.score, s.feedback,
+        s.submitted_at AS "submittedAt", s.updated_at AS "updatedAt",
+        jsonb_build_object('_id', c.id, 'title', c.title, 'kind', c.kind, 'track', c.track, 'archived', c.archived) AS content,
+        jsonb_build_object('_id', u.id, 'name', u.name, 'email', u.email) AS student
+      FROM submissions s JOIN content c ON c.id = s.content_id JOIN users u ON u.id = s.student_id
+      WHERE ($1 OR s.student_id = $2) ORDER BY s.updated_at DESC, s.id
+    `, [admin, req.user.id]),
+    query(`
+      SELECT d.id AS "_id", d.track, d.title, d.body, d.reply, d.created_at AS "createdAt",
+        jsonb_build_object('_id', u.id, 'name', u.name, 'email', u.email) AS student
+      FROM doubts d JOIN users u ON u.id = d.student_id
+      WHERE ($1 OR d.student_id = $2) ORDER BY d.created_at DESC, d.id
+    `, [admin, req.user.id]),
+    admin ? query(`SELECT id AS "_id", name, email, track, created_at AS "createdAt" FROM users WHERE role = 'student' ORDER BY created_at DESC, id`) : { rows: [] }
   ])
-  res.json({ content: content.map(item => safeContent(item, admin)), submissions, doubts, students })
+  res.json({ content: content.rows.map(item => safeContent(item, admin)), submissions: submissions.rows, doubts: doubts.rows, students: students.rows })
 })
 async function getContent(req, res, next) {
-  if (!mongoose.isValidObjectId(req.params.id)) fail(404, 'Material unavailable.')
-  const query = Content.findOne({ _id: req.params.id, archived: false })
-  if (req.method !== 'GET') query.select('-attachment.data')
-  req.material = await query
-  if (!req.material || (req.user.role !== 'admin' && req.material.track !== req.user.track)) fail(404, 'Material unavailable.')
+  if (!isId(req.params.id)) fail(404, 'Material unavailable.')
+  req.material = await one(`
+    SELECT id, track, kind, questions, CASE WHEN $4 THEN attachment END AS attachment
+    FROM content WHERE id = $1 AND NOT archived AND ($2 OR track = $3)
+  `, [req.params.id, req.user.role === 'admin', req.user.track, req.path.endsWith('/attachment')])
+  if (!req.material) fail(404, 'Material unavailable.')
   next()
 }
 api.get('/content/:id/attachment', getContent, (req, res) => {
@@ -128,8 +144,8 @@ function materialInput(body, previous) {
   if (kind === 'quiz') {
     if (!Array.isArray(body.questions) || body.questions.length < 1 || body.questions.length > 30) fail(400, 'Add 1 to 30 questions.')
     data.questions = body.questions.map(q => {
-      if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 6 || !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length) fail(400, 'Each question needs 2 to 6 options and a correct answer.')
-      return { prompt: string(q.prompt, 500, 2), options: q.options.map(option => string(option, 250, 1)), correct: q.correct }
+      if (!Array.isArray(q?.options) || q.options.length < 2 || q.options.length > 6 || !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length) fail(400, 'Each question needs 2 to 6 options and a correct answer.')
+      return { _id: randomUUID(), prompt: string(q.prompt, 500, 2), options: q.options.map(option => string(option, 250, 1)), correct: q.correct }
     })
   }
   if (body.removeAttachment) data.attachment = null
@@ -142,19 +158,33 @@ function materialInput(body, previous) {
   }
   return data
 }
-api.post('/content', adminOnly, async (req, res) => res.status(201).json(safeContent(await Content.create(materialInput(req.body)), true)))
+api.post('/content', adminOnly, async (req, res) => {
+  const data = materialInput(req.body)
+  const item = await one(`
+    INSERT INTO content (id, track, kind, title, description, body, questions, attachment)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    RETURNING id, track, kind, title, description, body, questions, attachment - 'data' AS attachment
+  `, [randomUUID(), data.track, data.kind, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment ?? null])
+  res.status(201).json(safeContent(item, true))
+})
 api.patch('/content/:id', adminOnly, getContent, async (req, res) => {
-  Object.assign(req.material, materialInput(req.body, req.material))
-  res.json(safeContent(await req.material.save(), true))
+  const data = materialInput(req.body, req.material)
+  const item = await one(`
+    UPDATE content SET title = $2, description = $3, body = $4, questions = $5,
+      attachment = CASE WHEN $6 THEN $7::jsonb ELSE attachment END, updated_at = now()
+    WHERE id = $1 AND NOT archived
+    RETURNING id, track, kind, title, description, body, questions, attachment - 'data' AS attachment
+  `, [req.material.id, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment !== undefined, data.attachment ?? null])
+  if (!item) fail(404, 'Material unavailable.')
+  res.json(safeContent(item, true))
 })
 api.delete('/content/:id', adminOnly, getContent, async (req, res) => {
-  req.material.archived = true
-  await req.material.save()
+  await query('UPDATE content SET archived = true, updated_at = now() WHERE id = $1', [req.material.id])
   res.json({ ok: true })
 })
 api.post('/content/:id/submit', studentOnly, getContent, async (req, res) => {
   const material = req.material
-  const data = { submittedAt: new Date() }
+  const data = {}
   if (material.kind === 'quiz') {
     const { answers } = req.body
     if (!Array.isArray(answers) || answers.length !== material.questions.length || answers.some((answer, index) => !Number.isInteger(answer) || answer < 0 || answer >= material.questions[index].options.length)) fail(400, 'Answer every question.')
@@ -162,32 +192,45 @@ api.post('/content/:id/submit', studentOnly, getContent, async (req, res) => {
     data.score = Math.round(100 * answers.filter((answer, index) => answer === material.questions[index].correct).length / answers.length)
   }
   if (['task', 'project'].includes(material.kind)) data.response = string(req.body.response, 15000, 3)
-  const filter = { student: req.user.id, content: material.id }
-  const submission = await Submission.findOneAndUpdate(filter, { $setOnInsert: data }, { upsert: true, new: true, setDefaultsOnInsert: true })
-  res.json(submission)
+  const ids = [req.user.id, material.id]
+  const fields = 'id AS "_id", student_id AS student, content_id AS content, response, answers, score, feedback, submitted_at AS "submittedAt", updated_at AS "updatedAt"'
+  const submission = await one(`
+    INSERT INTO submissions (student_id, content_id, id, response, answers, score)
+    SELECT $1, c.id, $3, $4, $5, $6 FROM content c WHERE c.id = $2 AND NOT c.archived
+    ON CONFLICT (student_id, content_id) DO NOTHING RETURNING ${fields}
+  `, [...ids, randomUUID(), data.response ?? null, data.answers ?? null, data.score ?? null])
+  const saved = submission ?? await one(`SELECT ${fields} FROM submissions WHERE student_id = $1 AND content_id = $2`, ids)
+  if (!saved) fail(404, 'Material unavailable.')
+  res.json(saved)
 })
 api.patch('/submissions/:id', adminOnly, async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) fail(404, 'Submission unavailable.')
-  const submission = await Submission.findById(req.params.id).populate('content', 'kind')
-  if (!submission || !['task', 'project'].includes(submission.content?.kind)) fail(404, 'This submission cannot be reviewed.')
+  if (!isId(req.params.id)) fail(404, 'Submission unavailable.')
   if (!Number.isInteger(req.body.score) || req.body.score < 0 || req.body.score > 100) fail(400, 'Enter a whole-number grade between 0 and 100.')
-  submission.score = req.body.score
-  submission.feedback = string(req.body.feedback ?? '', 3000)
-  res.json(await submission.save())
+  const submission = await one(`
+    UPDATE submissions s SET score = $2, feedback = $3, updated_at = now()
+    FROM content c WHERE s.id = $1 AND c.id = s.content_id AND c.kind IN ('task', 'project')
+    RETURNING s.id AS "_id", s.score, s.feedback
+  `, [req.params.id, req.body.score, string(req.body.feedback ?? '', 3000)])
+  if (!submission) fail(404, 'This submission cannot be reviewed.')
+  res.json(submission)
 })
 api.post('/doubts', studentOnly, async (req, res) => {
   if (!req.user.track) fail(400, 'Choose a learning track first.')
-  res.status(201).json(await Doubt.create({ student: req.user.id, track: req.user.track, title: string(req.body.title, 120, 3), body: string(req.body.body, 4000, 5) }))
+  const doubt = await one(`
+    INSERT INTO doubts (id, student_id, track, title, body) VALUES ($1, $2, $3, $4, $5)
+    RETURNING id AS "_id", student_id AS student, track, title, body, created_at AS "createdAt"
+  `, [randomUUID(), req.user.id, req.user.track, string(req.body.title, 120, 3), string(req.body.body, 4000, 5)])
+  res.status(201).json(doubt)
 })
 api.patch('/doubts/:id', adminOnly, async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) fail(404, 'Question unavailable.')
-  const doubt = await Doubt.findByIdAndUpdate(req.params.id, { reply: string(req.body.reply, 4000, 3) }, { new: true })
+  if (!isId(req.params.id)) fail(404, 'Question unavailable.')
+  const doubt = await one('UPDATE doubts SET reply = $2 WHERE id = $1 RETURNING id AS "_id", reply', [req.params.id, string(req.body.reply, 4000, 3)])
   if (!doubt) fail(404, 'Question unavailable.')
   res.json(doubt)
 })
 api.use((req, res) => res.status(404).json({ error: 'Endpoint unavailable.' }))
 api.use((error, req, res, next) => {
-  if (error.code === 11000) return res.status(409).json({ error: 'This record already exists.' })
+  if (error.code === '23505') return res.status(409).json({ error: 'This record already exists.' })
   if (error.status && error.status < 500) return res.status(error.status).json({ error: error.type ? 'Invalid request body.' : error.message })
   console.error(error.name, error.code ?? '')
   res.status(error.status ?? 500).json({ error: error.status === 503 ? error.message : 'The server could not complete the request.' })

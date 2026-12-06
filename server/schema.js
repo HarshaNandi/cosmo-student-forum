@@ -1,0 +1,51 @@
+export default `
+CREATE TABLE IF NOT EXISTS users (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  email text NOT NULL UNIQUE,
+  password text NOT NULL,
+  role text NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
+  track text CHECK (track IN ('web', 'ml')),
+  bio text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS content (
+  id text PRIMARY KEY,
+  title text NOT NULL,
+  description text NOT NULL,
+  body text NOT NULL,
+  track text NOT NULL CHECK (track IN ('web', 'ml')),
+  kind text NOT NULL CHECK (kind IN ('task', 'project', 'note', 'quiz')),
+  questions jsonb NOT NULL DEFAULT '[]',
+  attachment jsonb,
+  archived boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS content_active_track_idx ON content (track, created_at) WHERE NOT archived;
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id text PRIMARY KEY,
+  student_id text NOT NULL REFERENCES users (id),
+  content_id text NOT NULL REFERENCES content (id),
+  response text,
+  answers integer[],
+  score integer CHECK (score BETWEEN 0 AND 100),
+  feedback text,
+  submitted_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (student_id, content_id)
+);
+
+CREATE TABLE IF NOT EXISTS doubts (
+  id text PRIMARY KEY,
+  student_id text NOT NULL REFERENCES users (id),
+  track text NOT NULL CHECK (track IN ('web', 'ml')),
+  title text NOT NULL,
+  body text NOT NULL,
+  reply text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS doubts_student_idx ON doubts (student_id, created_at);
+`

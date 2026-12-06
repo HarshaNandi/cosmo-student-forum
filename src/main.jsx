@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, CalendarDays, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, FolderKanban, GraduationCap, Layers, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Plus, Settings, Swords, Target, Users, X } from 'lucide-react'
 import { attachmentTypes, maxAttachmentBytes } from '../shared/attachments.js'
+import { parseQuizImport } from '../shared/quiz-import.js'
 import './style.css'
 
 const trackNames = { web: 'Web Development', ml: 'Machine Learning' }
@@ -168,6 +169,14 @@ function PersonalTasks({ data, open }) {
     })}
   </>
 }
+function QuizFeedback({ feedback }) {
+  return <ol className="quiz-feedback">{feedback.map((answer, index) =>
+    <li className={answer.correct ? 'quiz-correct' : 'quiz-incorrect'} key={index}>
+      <strong>{answer.prompt}</strong>
+      <p>{answer.correct ? 'Correct' : 'Incorrect'} · Your answer: {answer.selected}</p>
+      {!answer.correct && <p>Correct answer: {answer.correctAnswer}</p>}
+    </li>)}</ol>
+}
 function StudentItem({ item, submission, data, save, back }) {
   const { Icon, tone, single } = types[item.kind]
   return <><button className="text-button back" onClick={back}><ArrowLeft size={16}/> Back</button><div className="welcome"><div className={'tile ' + tone}><Icon size={21}/></div><h1>{item.title}</h1><p>{item.description}</p></div><section className="panel detail">
@@ -175,10 +184,10 @@ function StudentItem({ item, submission, data, save, back }) {
     {item.attachment && <a className="button secondary download" href={'/api/content/' + item._id + '/attachment'}><ArrowDownToLine size={17}/> Download {item.attachment.name}</a>}
     {submission ? <div className="submission-result"><strong>{submission.score != null ? 'Score: ' + submission.score + '%' : readingMaterial(item.kind) ? 'Marked as read' : item.assignedStudentId ? 'Completed · submitted for review' : 'Submitted for review'}</strong>
       {submission.response && <p className="preserve">{submission.response}</p>}{submission.feedback && <><h3>Instructor feedback</h3><p className="preserve">{submission.feedback}</p></>}
-      {item.kind === 'quiz' && <p>Your quiz attempt has been recorded.</p>}
+      {item.kind === 'quiz' && (submission.quizFeedback?.length ? <QuizFeedback feedback={submission.quizFeedback}/> : <p>Your quiz attempt has been recorded.</p>)}
       <div className="submission-progress"><small>Track progress</small><CompletionBar completed={activeSubmissions(data).length} total={data.content.length}/></div>
     </div> :
-      <form key={item._id} onSubmit={e => { e.preventDefault(); const fields = new FormData(e.currentTarget); save('/content/' + item._id + '/submit', 'POST', item.kind === 'quiz' ? { answers: item.questions.map((_, i) => Number(fields.get('q' + i))) } : { response: fields.get('response') }) }}>
+      <form key={item._id} onSubmit={e => { e.preventDefault(); const fields = new FormData(e.currentTarget); save('/content/' + item._id + '/submit', 'POST', item.kind === 'quiz' ? { answers: item.questions.map((_, i) => Number(fields.get('q' + i))), questionIds: item.questions.map(q => q._id) } : { response: fields.get('response') }) }}>
         {item.kind === 'quiz' && item.questions.map((q, i) => <fieldset key={q._id}><legend>{i + 1}. {q.prompt}</legend>{q.options.map((option, j) => <label className="radio" key={j}><input type="radio" required name={'q' + i} value={j}/>{option}</label>)}</fieldset>)}
         {['task', 'project'].includes(item.kind) && <label>Your submission<textarea required minLength="3" maxLength="15000" placeholder="Paste a link or write your response…" name="response" rows="5"/></label>}
         <Button>{readingMaterial(item.kind) ? 'Mark as read' : item.assignedStudentId ? 'Submit answer' : 'Submit ' + single.toLowerCase()} <Check size={16}/></Button>
@@ -316,6 +325,27 @@ function ContentEditor({ item, save, close, student }) {
   const [track, setTrack] = useState(item?.track ?? student?.track ?? 'web')
   const [questions, setQuestions] = useState(item?.questions?.length ? item.questions : [{ prompt: '', options: ['', ''], correct: 0 }])
   const [error, setError] = useState('')
+  const [importError, setImportError] = useState('')
+  const [importedFile, setImportedFile] = useState('')
+  const [importing, setImporting] = useState(false)
+  async function importQuiz(e) {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    setImportError('')
+    setImportedFile('')
+    setImporting(true)
+    try {
+      if (file.size > 128 * 1024) throw new Error('Choose a JSON file under 128 KB.')
+      const imported = parseQuizImport(await file.text())
+      setQuestions(imported)
+      setImportedFile(imported.length + ' questions imported from ' + file.name + '.')
+    } catch (error) {
+      setImportError(error.message)
+    } finally {
+      setImporting(false)
+    }
+  }
   const change = (i, update) => setQuestions(questions.map((q, index) => index === i ? { ...q, ...update } : q))
   async function submit(e) {
     e.preventDefault()
@@ -343,14 +373,21 @@ function ContentEditor({ item, save, close, student }) {
     <label>Title<input name="title" defaultValue={item?.title} required minLength="2" maxLength="120"/></label><label>Summary<textarea name="description" defaultValue={item?.description} required minLength="2" maxLength="500" rows="2"/></label>
     <label>{readingMaterial(kind) ? types[kind].single + ' text' : 'Instructions'}<textarea name="body" defaultValue={item?.body} maxLength="15000" rows="4"/></label>
     {kind !== 'quiz' && <><label>Attach a PDF, PowerPoint, Word, or text file (up to 2 MB)<input name="file" type="file" accept={attachmentAccept}/></label>{item?.attachment && <label className="radio"><input name="removeAttachment" type="checkbox"/>Remove {item.attachment.name}</label>}</>}
-    {kind === 'quiz' && <><h2>Questions</h2>{questions.map((q, i) => <fieldset key={i}><legend>Question {i + 1}</legend><label>Prompt<input value={q.prompt} required minLength="2" maxLength="500" onChange={e => change(i, { prompt: e.target.value })}/></label>
+    {kind === 'quiz' && <><h2>Questions</h2>
+      <div className="quiz-import">
+        <label>Import quiz JSON<input type="file" accept=".json,application/json" onChange={importQuiz} disabled={importing}/></label>
+        <small className="muted">Import replaces the questions in this form. Review the correct answers before publishing.</small>
+        <ErrorText error={importError}/>
+        {importedFile && <p role="status">{importedFile}</p>}
+      </div>
+      {questions.map((q, i) => <fieldset key={i}><legend>Question {i + 1}</legend><label>Prompt<input value={q.prompt} required minLength="2" maxLength="500" onChange={e => change(i, { prompt: e.target.value })}/></label>
       {q.options.map((option, j) => <label key={j}>Option {j + 1}<input value={option} required maxLength="250" onChange={e => change(i, { options: q.options.map((value, index) => index === j ? e.target.value : value) })}/></label>)}
       <label>Correct answer<select value={q.correct} onChange={e => change(i, { correct: Number(e.target.value) })}>{q.options.map((_, j) => <option key={j} value={j}>Option {j + 1}</option>)}</select></label>
       <div className="actions">{q.options.length < 6 && <Button secondary type="button" onClick={() => change(i, { options: [...q.options, ''] })}>Add option</Button>}
       {q.options.length > 2 && <Button secondary type="button" onClick={() => change(i, { options: q.options.slice(0, -1), correct: Math.min(q.correct, q.options.length - 2) })}>Remove last option</Button>}
       {questions.length > 1 && <button className="text-button" type="button" onClick={() => setQuestions(questions.filter((_, index) => index !== i))}>Remove question</button>}</div>
       </fieldset>)}{questions.length < 30 && <Button secondary type="button" onClick={() => setQuestions([...questions, { prompt: '', options: ['', ''], correct: 0 }])}><Plus size={16}/> Add question</Button>}</>}
-    <ErrorText error={error}/><Button>{item ? 'Save changes' : student ? 'Assign task' : 'Publish material'} <Check size={16}/></Button>
+    <ErrorText error={error}/><Button disabled={importing}>{item ? 'Save changes' : student ? 'Assign task' : 'Publish material'} <Check size={16}/></Button>
   </form></section></>
 }
 function AdminLibrary({ data, save }) {
@@ -535,6 +572,8 @@ function App() {
   const kind = Object.keys(types).find(key => types[key].name === page)
   const chosen = data.submissions.find(s => s.content?._id === item?._id)
   const nav = admin ? adminNav : studentNav
+  const pending = admin ? [] : data.content.filter(item => !data.submissions.some(s => s.content?._id === item._id))
+  const badges = { Tasks: pending.filter(item => item.kind === 'task').length, Quizzes: pending.filter(item => item.kind === 'quiz').length }
   let view
   if (!admin && !user.track && !['Profile', 'Announcements', 'Weekly Program'].includes(page)) view = <><Heading title="Choose your learning track" description="Pick a track to start. You can switch in your profile."/><TrackPicker current={user.track} onPick={track => update({ track })}/></>
   else if (item) view = <StudentItem item={item} submission={chosen} data={data} save={save} back={() => setOpenId(null)}/>
@@ -567,7 +606,13 @@ function App() {
   }
   return <div className="shell">{menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Close navigation"/>}
     <aside className={'sidebar ' + (menu ? 'menu-open' : '')}><Brand/><div className="side-content"><p className="nav-label">{admin ? 'Admin workspace' : 'Workspace'}</p>
-      <nav aria-label="Workspace">{nav.map(([name, Icon]) => <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => navigate(name)}><Icon size={18}/>{name}{page === name && <span/>}</button>)}</nav>
+      <nav aria-label="Workspace">{nav.map(([name, Icon]) => {
+        const count = badges[name]
+        const description = count ? count + ' pending ' + (name === 'Tasks' ? (count === 1 ? 'task' : 'tasks') : (count === 1 ? 'quiz' : 'quizzes')) : undefined
+        return <button key={name} aria-current={page === name ? 'page' : undefined} aria-description={description} title={description} onClick={() => navigate(name)}>
+          <Icon size={18}/>{name}{count ? <span className="nav-count" aria-hidden="true">{count}</span> : page === name && <span className="nav-current-dot"/>}
+        </button>
+      })}</nav>
       {!admin && <><p className="nav-label account-label">Cosmodex.in</p>
         <nav aria-label="Cosmodex resources">
           <a className="nav-external" href="https://cosmodex.in/learn" target="_blank" rel="noopener noreferrer"><BookOpen size={18}/> Courses <ArrowUpRight size={14} aria-hidden="true"/></a>

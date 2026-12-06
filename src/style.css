@@ -25,7 +25,7 @@ nav{display:grid;gap:4px}
 nav button,.nav-external,.side-footer button{border:0;background:transparent;text-align:left;display:flex;gap:11px;align-items:center;width:100%;padding:10px 11px;border-radius:8px;color:#555851;font-size:14px;font-weight:600;min-height:41px}
 nav button:hover,.nav-external:hover,.side-footer button:hover{background:#f6f6f2;color:var(--ink)}
 nav button[aria-current]{color:var(--accent-text);background:#ece7f1}
-nav button>span{width:6px;height:6px;background:var(--accent);border-radius:50%;margin-left:auto}
+.nav-current-dot{width:6px;height:6px;background:var(--accent);border-radius:50%;margin-left:auto}
 .side-content{margin-bottom:auto}
 .help-card{margin:20px 2px 15px;background:#f7f7f3;border:1px solid #eeeee7;padding:13px;border-radius:9px;display:grid;gap:7px}
 .help-card strong{font-size:13px}
@@ -143,3 +143,11 @@ legend{font-size:14px;font-weight:700;padding:0 5px}
 .weekly-card>.pill{margin-bottom:10px}
 .weekly-report,.report-entry{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
 .report-links{margin-top:10px}
+
+.nav-count{margin-left:auto;min-width:21px;padding:1px 5px;border-radius:10px;background:#e7dfef;color:var(--accent-text);text-align:center;font-size:12px;line-height:18px}
+.quiz-import{display:grid;gap:6px;padding:12px;border:1px dashed var(--line);border-radius:7px}
+.quiz-feedback{display:grid;gap:8px;padding-left:23px;margin:14px 0}
+.quiz-feedback li{padding:10px 12px;border-inline-start:3px solid;border-radius:5px}
+.quiz-feedback li p{margin-top:4px}
+.quiz-correct{background:#e5f1e8;color:#255536}
+.quiz-incorrect{background:#fbecea;color:#842e2a}

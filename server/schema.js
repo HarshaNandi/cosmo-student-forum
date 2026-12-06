@@ -61,12 +61,24 @@ CREATE TABLE IF NOT EXISTS submissions (
   content_id text NOT NULL REFERENCES content (id),
   response text,
   answers integer[],
+  quiz_feedback jsonb,
   score integer CHECK (score BETWEEN 0 AND 100),
   feedback text,
   submitted_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (student_id, content_id)
 );
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_attribute WHERE attrelid = 'submissions'::regclass
+      AND attname = 'quiz_feedback' AND NOT attisdropped
+  ) THEN
+    ALTER TABLE submissions ADD COLUMN quiz_feedback jsonb;
+  END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS doubts (
   id text PRIMARY KEY,

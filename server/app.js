@@ -187,7 +187,7 @@ api.get('/workspace', async (req, res) => {
       FROM content WHERE NOT archived AND ($1 OR assigned_student_id = $3 OR (assigned_student_id IS NULL AND track IN ($2, 'all'))) AND ($1 OR program_week IS NULL OR program_week <= $4) ORDER BY created_at, id
     `, [admin, req.user.track, req.user.id, unlockedWeek]),
     query(`
-      SELECT s.id AS "_id", s.response, s.answers, s.score, s.feedback,
+      SELECT s.id AS "_id", s.response, s.answers, s.score, s.feedback, s.quiz_feedback AS "quizFeedback",
         s.submitted_at AS "submittedAt", s.updated_at AS "updatedAt",
         jsonb_build_object('_id', c.id, 'title', c.title, 'kind', c.kind, 'track', c.track, 'archived', c.archived) AS content,
         jsonb_build_object('_id', u.id, 'name', u.name, 'email', u.email) AS student
@@ -306,20 +306,32 @@ api.post('/content/:id/submit', studentOnly, getContent, async (req, res) => {
   const material = req.material
   const data = {}
   if (material.kind === 'quiz') {
-    const { answers } = req.body
+    const { answers, questionIds } = req.body
+    if (questionIds !== undefined && (!Array.isArray(questionIds) || questionIds.length !== material.questions.length ||
+        questionIds.some((id, index) => id !== material.questions[index]._id))) {
+      fail(409, 'This quiz was updated. Reload it before submitting.')
+    }
     if (!Array.isArray(answers) || answers.length !== material.questions.length || answers.some((answer, index) => !Number.isInteger(answer) || answer < 0 || answer >= material.questions[index].options.length)) fail(400, 'Answer every question.')
     data.answers = answers
-    data.score = Math.round(100 * answers.filter((answer, index) => answer === material.questions[index].correct).length / answers.length)
+    data.quizFeedback = material.questions.map((question, index) => ({
+      prompt: question.prompt,
+      selected: question.options[answers[index]],
+      correctAnswer: question.options[question.correct],
+      correct: answers[index] === question.correct
+    }))
+    data.score = Math.round(100 * data.quizFeedback.filter(answer => answer.correct).length / answers.length)
   }
   if (['task', 'project'].includes(material.kind)) data.response = string(req.body.response, 15000, 3)
   const ids = [req.user.id, material.id]
-  const fields = 'id AS "_id", student_id AS student, content_id AS content, response, answers, score, feedback, submitted_at AS "submittedAt", updated_at AS "updatedAt"'
+  const fields = 'id AS "_id", student_id AS student, content_id AS content, response, answers, score, feedback, quiz_feedback AS "quizFeedback", submitted_at AS "submittedAt", updated_at AS "updatedAt"'
   const submission = await one(`
-    INSERT INTO submissions (student_id, content_id, id, response, answers, score)
-    SELECT u.id, c.id, $3, $4, $5, $6 FROM content c JOIN users u ON u.id = $1
+    INSERT INTO submissions (student_id, content_id, id, response, answers, score, quiz_feedback)
+    SELECT u.id, c.id, $3, $4, $5, $6, $8 FROM content c JOIN users u ON u.id = $1
     WHERE c.id = $2 AND NOT c.archived AND c.program_week IS NOT DISTINCT FROM $7::integer AND (c.assigned_student_id = u.id OR (c.assigned_student_id IS NULL AND c.track IN (u.track, 'all')))
+      AND ($9::jsonb IS NULL OR c.questions = $9::jsonb)
     ON CONFLICT (student_id, content_id) DO NOTHING RETURNING ${fields}
-  `, [...ids, randomUUID(), data.response ?? null, data.answers ?? null, data.score ?? null, material.programWeek])
+  `, [...ids, randomUUID(), data.response ?? null, data.answers ?? null, data.score ?? null, material.programWeek,
+    data.quizFeedback ? JSON.stringify(data.quizFeedback) : null, data.quizFeedback ? JSON.stringify(material.questions) : null])
   const saved = submission ?? await one(`SELECT ${fields} FROM submissions WHERE student_id = $1 AND content_id = $2`, ids)
   if (!saved) fail(404, 'Material unavailable.')
   res.json(saved)

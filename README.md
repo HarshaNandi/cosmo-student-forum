@@ -41,3 +41,21 @@ Neon starts with an empty PostgreSQL database. Previous MongoDB accounts, notes,
 - Tasks, modules, projects, and notes can include one downloadable PDF, PowerPoint (.ppt or .pptx), Word (.doc or .docx), or plain-text attachment up to 2 MB. Students can mark modules and notes as read, and submit task or project answers in the portal.
 - Student questions are private to the author and admins. Admins respond in the Doubts section.
 - Archiving removes content from the active track while retaining its submission history. Active-track progress is completed items divided by published items.
+
+## Import quiz questions
+
+In **Course Library → Add material → Quiz**, choose **Import quiz JSON**. Upload a JSON array or an object with a `questions` array. Each question accepts `prompt` (or `question`), `options` (or `choices`), and a zero-based `correct` or `correctIndex`. The `correctAnswer` or `answer` field can also hold the exact text of a unique option. Import replaces the questions in the form and lets you review the answer key before publishing.
+
+```json
+{
+  "questions": [
+    {
+      "prompt": "Which method returns a new array?",
+      "options": ["push", "map", "sort"],
+      "correct": 1
+    }
+  ]
+}
+```
+
+Students see correct and incorrect feedback after submitting. Quiz attempts recorded before answer feedback was introduced retain their original score.

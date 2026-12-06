@@ -120,7 +120,7 @@ api.get('/workspace', async (req, res) => {
     query(`
       SELECT id, title, description, body, track, kind, questions, archived, assigned_student_id AS "assignedStudentId",
         attachment - 'data' AS attachment, created_at AS "createdAt", updated_at AS "updatedAt"
-      FROM content WHERE NOT archived AND ($1 OR assigned_student_id = $3 OR (assigned_student_id IS NULL AND track = $2)) ORDER BY created_at, id
+      FROM content WHERE NOT archived AND ($1 OR assigned_student_id = $3 OR (assigned_student_id IS NULL AND track IN ($2, 'all'))) ORDER BY created_at, id
     `, [admin, req.user.track, req.user.id]),
     query(`
       SELECT s.id AS "_id", s.response, s.answers, s.score, s.feedback,
@@ -144,7 +144,7 @@ async function getContent(req, res, next) {
   if (!isId(req.params.id)) fail(404, 'Material unavailable.')
   req.material = await one(`
     SELECT id, track, kind, questions, CASE WHEN $4 THEN attachment END AS attachment
-    FROM content WHERE id = $1 AND NOT archived AND ($2 OR assigned_student_id = $5 OR (assigned_student_id IS NULL AND track = $3))
+    FROM content WHERE id = $1 AND NOT archived AND ($2 OR assigned_student_id = $5 OR (assigned_student_id IS NULL AND track IN ($3, 'all')))
   `, [req.params.id, req.user.role === 'admin', req.user.track, ['GET', 'HEAD'].includes(req.method), req.user.id])
   if (!req.material) fail(404, 'Material unavailable.')
   next()
@@ -156,7 +156,7 @@ api.get('/content/:id/attachment', getContent, (req, res) => {
 })
 function materialInput(body, previous) {
   const { track, kind } = body
-  if (!tracks.includes(track) || !kinds.includes(kind)) fail(400, 'Choose a track and content type.')
+  if (!kinds.includes(kind) || (!tracks.includes(track) && !(kind === 'task' && track === 'all'))) fail(400, 'Choose a valid audience and content type.')
   if (previous && (previous.kind !== kind || previous.track !== track)) fail(400, 'Create a new item to change its track or type.')
   const data = { track, kind, title: string(body.title, 120, 2), description: string(body.description, 500, 2), body: string(body.body ?? '', 15000), questions: [] }
   if (kind === 'quiz') {
@@ -235,7 +235,7 @@ api.post('/content/:id/submit', studentOnly, getContent, async (req, res) => {
   const submission = await one(`
     INSERT INTO submissions (student_id, content_id, id, response, answers, score)
     SELECT u.id, c.id, $3, $4, $5, $6 FROM content c JOIN users u ON u.id = $1
-    WHERE c.id = $2 AND NOT c.archived AND (c.assigned_student_id = u.id OR (c.assigned_student_id IS NULL AND c.track = u.track))
+    WHERE c.id = $2 AND NOT c.archived AND (c.assigned_student_id = u.id OR (c.assigned_student_id IS NULL AND c.track IN (u.track, 'all')))
     ON CONFLICT (student_id, content_id) DO NOTHING RETURNING ${fields}
   `, [...ids, randomUUID(), data.response ?? null, data.answers ?? null, data.score ?? null])
   const saved = submission ?? await one(`SELECT ${fields} FROM submissions WHERE student_id = $1 AND content_id = $2`, ids)

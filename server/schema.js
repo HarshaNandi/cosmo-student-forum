@@ -15,14 +15,15 @@ CREATE TABLE IF NOT EXISTS content (
   title text NOT NULL,
   description text NOT NULL,
   body text NOT NULL,
-  track text NOT NULL CHECK (track IN ('web', 'ml')),
+  track text NOT NULL,
   kind text NOT NULL CHECK (kind IN ('task', 'project', 'module', 'note', 'quiz')),
   questions jsonb NOT NULL DEFAULT '[]',
   attachment jsonb,
   assigned_student_id text REFERENCES users (id),
   archived boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT content_track_check CHECK (track IN ('web', 'ml') OR (track = 'all' AND kind = 'task' AND assigned_student_id IS NULL))
 );
 DO $$
 BEGIN
@@ -31,6 +32,15 @@ BEGIN
       AND attname = 'assigned_student_id' AND NOT attisdropped
   ) THEN
     ALTER TABLE content ADD COLUMN assigned_student_id text REFERENCES users (id);
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'content'::regclass AND conname = 'content_track_check'
+      AND position('all' IN pg_get_constraintdef(oid)) = 0
+  ) THEN
+    ALTER TABLE content DROP CONSTRAINT content_track_check;
+    ALTER TABLE content ADD CONSTRAINT content_track_check
+      CHECK (track IN ('web', 'ml') OR (track = 'all' AND kind = 'task' AND assigned_student_id IS NULL));
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_constraint

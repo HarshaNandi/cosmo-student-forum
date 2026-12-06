@@ -25,6 +25,7 @@ Neon starts with an empty PostgreSQL database. Previous MongoDB accounts, notes,
 ## Workflows
 
 - In **Students**, open a student to see their progress, edit their name, login email, bio, and track, review submissions and doubts, and assign individual tasks.
+- To publish the same task to both tracks, select **Course Library → Add material → Task → Audience → All students**. Each student submits their own answer and receives individual feedback.
 - Personal tasks are visible to their assigned student and admins. They remain available if that student changes tracks.
 
 - Students can switch tracks in their profile. Their earlier submissions and instructor replies stay in their account.

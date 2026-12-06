@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, Layers, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, Plus, Settings, Target, Users, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, Layers, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, Plus, Settings, Swords, Target, Users, X } from 'lucide-react'
 import { attachmentTypes, maxAttachmentBytes } from '../shared/attachments.js'
 import './style.css'
 
@@ -333,6 +333,11 @@ function App() {
   return <div className="shell">{menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Close navigation"/>}
     <aside className={'sidebar ' + (menu ? 'menu-open' : '')}><Brand/><div className="side-content"><p className="nav-label">{admin ? 'ADMIN WORKSPACE' : 'WORKSPACE'}</p>
       <nav aria-label="Workspace">{nav.map(([name, Icon]) => <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => navigate(name)}><Icon size={18}/>{name}{page === name && <span/>}</button>)}</nav>
+      {!admin && <><p className="nav-label account-label">COSMODEX.IN</p>
+        <nav aria-label="Cosmodex resources">
+          <a className="nav-external" href="https://cosmodex.in/learn" target="_blank" rel="noopener noreferrer"><BookOpen size={18}/> Courses <ArrowUpRight size={14} aria-hidden="true"/></a>
+          <a className="nav-external" href="https://cosmodex.in/battle" target="_blank" rel="noopener noreferrer"><Swords size={18}/> Battle Arena <ArrowUpRight size={14} aria-hidden="true"/></a>
+        </nav></>}
       <p className="nav-label account-label">ACCOUNT</p><nav aria-label="Account"><button onClick={() => navigate('Profile')} aria-current={page === 'Profile' ? 'page' : undefined}><Settings size={18}/> Profile</button></nav></div>
       {!admin && <div className="help-card"><span className="tile orange"><CircleHelp size={18}/></span><strong>Need a hand?</strong><small>Get help from your instructor.</small><button className="text-button" onClick={() => navigate('Ask a Doubt')}>Ask a doubt <ArrowUpRight size={15}/></button></div>}
       <div className="side-footer"><CosmodexLink className="source-link"/><button onClick={logout}><LogOut size={17}/> Sign out</button></div>

@@ -23,8 +23,8 @@ small{font-size:12px}
 .nav-label{font-size:10px;font-weight:800;letter-spacing:.13em;color:#71736b;margin:0 11px 11px}
 .account-label{margin-top:25px}
 nav{display:grid;gap:4px}
-nav button,.side-footer button{border:0;background:transparent;text-align:left;display:flex;gap:11px;align-items:center;width:100%;padding:10px 11px;border-radius:8px;color:#555851;font-size:13px;font-weight:700;min-height:41px}
-nav button:hover,.side-footer button:hover{background:#f6f6f2;color:var(--ink)}
+nav button,.nav-external,.side-footer button{border:0;background:transparent;text-align:left;display:flex;gap:11px;align-items:center;width:100%;padding:10px 11px;border-radius:8px;color:#555851;font-size:13px;font-weight:700;min-height:41px}
+nav button:hover,.nav-external:hover,.side-footer button:hover{background:#f6f6f2;color:var(--ink)}
 nav button[aria-current]{color:#a5371c;background:#fff0e9}
 nav button>span{width:6px;height:6px;background:var(--accent);border-radius:50%;margin-left:auto}
 .side-content{margin-bottom:auto}
@@ -145,3 +145,6 @@ legend{font-size:14px;font-weight:800;padding:0 5px}
 .auth-card .track-card>svg{justify-self:end;align-self:end}
 .auth-track{justify-self:start;font-size:12px}
 @media(max-width:370px){.auth-card .track-grid{grid-template-columns:1fr}.auth-card .track-card{min-height:auto}}
+
+.nav-external{text-decoration:none}
+.nav-external svg:last-child{margin-left:auto}

@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs'
 import pg from 'pg'
 
 export const tracks = ['web', 'ml']
-export const kinds = ['task', 'project', 'note', 'quiz']
+export const kinds = ['task', 'project', 'module', 'note', 'quiz']
 export const isId = value => typeof value === 'string' && /^(?:[a-f0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(value)
 let pool
 let ready

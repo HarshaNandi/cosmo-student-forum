@@ -27,6 +27,6 @@ Neon starts with an empty PostgreSQL database. Previous MongoDB accounts, notes,
 - Students can switch tracks in their profile. Their earlier submissions and instructor replies stay in their account.
 - Tasks and projects accept written answers or repository, notebook, and deployment links. An instructor evaluates them with a percentage score and feedback.
 - MCQs are scored when submitted. Each student gets one recorded submission per item. Quiz answer keys are visible only to admins.
-- Notes support text and an optional PDF or plain-text attachment up to 2 MB. Marking a note as read counts toward track progress.
+- Tasks, modules, projects, and notes can include one downloadable PDF, PowerPoint (.ppt or .pptx), Word (.doc or .docx), or plain-text attachment up to 2 MB. Students can mark modules and notes as read, and submit task or project answers in the portal.
 - Student questions are private to the author and admins. Admins respond in the Doubts section.
 - Archiving removes content from the active track while retaining its submission history. Active-track progress is completed items divided by published items.

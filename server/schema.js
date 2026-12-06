@@ -16,13 +16,25 @@ CREATE TABLE IF NOT EXISTS content (
   description text NOT NULL,
   body text NOT NULL,
   track text NOT NULL CHECK (track IN ('web', 'ml')),
-  kind text NOT NULL CHECK (kind IN ('task', 'project', 'note', 'quiz')),
+  kind text NOT NULL CHECK (kind IN ('task', 'project', 'module', 'note', 'quiz')),
   questions jsonb NOT NULL DEFAULT '[]',
   attachment jsonb,
   archived boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'content'::regclass AND conname = 'content_kind_check'
+      AND position('module' IN pg_get_constraintdef(oid)) = 0
+  ) THEN
+    ALTER TABLE content DROP CONSTRAINT content_kind_check;
+    ALTER TABLE content ADD CONSTRAINT content_kind_check CHECK (kind IN ('task', 'project', 'module', 'note', 'quiz'));
+  END IF;
+END
+$$;
 CREATE INDEX IF NOT EXISTS content_active_track_idx ON content (track, created_at) WHERE NOT archived;
 
 CREATE TABLE IF NOT EXISTS submissions (

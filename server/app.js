@@ -3,6 +3,7 @@ import cookieParser from 'cookie-parser'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { randomUUID } from 'node:crypto'
+import { attachmentTypes, maxAttachmentBytes } from '../shared/attachments.js'
 import { connect, isId, one, provisionAdmin, query, tracks, kinds } from './db.js'
 
 const api = express.Router()
@@ -127,7 +128,7 @@ async function getContent(req, res, next) {
   req.material = await one(`
     SELECT id, track, kind, questions, CASE WHEN $4 THEN attachment END AS attachment
     FROM content WHERE id = $1 AND NOT archived AND ($2 OR track = $3)
-  `, [req.params.id, req.user.role === 'admin', req.user.track, req.path.endsWith('/attachment')])
+  `, [req.params.id, req.user.role === 'admin', req.user.track, ['GET', 'HEAD'].includes(req.method)])
   if (!req.material) fail(404, 'Material unavailable.')
   next()
 }
@@ -150,11 +151,21 @@ function materialInput(body, previous) {
   }
   if (body.removeAttachment) data.attachment = null
   if (body.attachment) {
-    const { name, type, data: encoded } = body.attachment
-    if (kind !== 'note' || !['application/pdf', 'text/plain'].includes(type) || typeof encoded !== 'string' || encoded.length > 2_800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) fail(400, 'Upload a PDF or plain-text file under 2 MB.')
+    const { name, data: encoded } = body.attachment
+    const filename = string(name, 180, 1).replace(/[^-a-zA-Z0-9_. ]/g, '_')
+    const extension = filename.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
+    const type = Object.hasOwn(attachmentTypes, extension) ? attachmentTypes[extension] : undefined
+    if (kind === 'quiz' || !type || typeof encoded !== 'string' ||
+        encoded.length > 4 * Math.ceil(maxAttachmentBytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      fail(400, 'Upload a PDF, PowerPoint, Word, or plain-text file up to 2 MB.')
+    }
     const bytes = Buffer.from(encoded, 'base64')
-    if (bytes.length > 2 * 1024 * 1024 || (type === 'application/pdf' && bytes.subarray(0, 5).toString() !== '%PDF-')) fail(400, 'The attachment format or size is invalid.')
-    data.attachment = { name: string(name, 180, 1).replace(/[^-a-zA-Z0-9_. ]/g, '_'), type, data: encoded }
+    const signature = bytes.subarray(0, 8).toString('hex')
+    const expected = { pdf: '255044462d', ppt: 'd0cf11e0a1b11ae1', doc: 'd0cf11e0a1b11ae1', pptx: '504b0304', docx: '504b0304' }[extension]
+    if (bytes.length > maxAttachmentBytes || (expected && !signature.startsWith(expected))) {
+      fail(400, 'The attachment format or size is invalid.')
+    }
+    data.attachment = { name: filename, type, data: encoded }
   }
   return data
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, Orbit, Plus, Settings, Target, Users, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, Plus, Settings, Target, Users, X } from 'lucide-react'
 import './style.css'
 
 const trackNames = { web: 'Web Development', ml: 'Machine Learning' }
@@ -23,7 +23,7 @@ async function api(path, method = 'GET', body) {
   return data
 }
 function Brand() {
-  return <div className="brand"><span><Orbit size={24}/></span> Cosmodex<span className="brand-dot">.</span></div>
+  return <div className="brand"><span className="brand-mark"><img src="/cosmodex-logo.png" width="64" height="64" alt=""/></span> Cosmodex<span className="brand-dot">.</span></div>
 }
 function CosmodexLink({ className }) {
   return <a className={className} href="https://cosmodex.in" target="_blank" rel="noopener noreferrer">cosmodex.in <ArrowUpRight size={15}/></a>

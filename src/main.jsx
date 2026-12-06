@@ -87,7 +87,7 @@ function Auth({ onSession, adminPortal }) {
         {!adminPortal && <p>{signup ? 'Already have an account?' : 'New to Cosmodex?'} <button type="button" className="text-button" disabled={busy} onClick={() => show(signup ? 'login' : 'tracks')}>{signup ? 'Log in' : 'Sign up'}</button></p>}
       </>}
       <ErrorText error={error}/>
-      <div className="actions"><CosmodexLink className="text-button"/>{!adminPortal && <a className="text-button" href="/admin">Admin portal <ArrowUpRight size={15}/></a>}</div>
+      <CosmodexLink className="text-button"/>
     </div></main>
   </div>
 }
@@ -455,7 +455,7 @@ function AdminOverview({ data, navigate }) {
   </div><section className="panel detail"><h2>Manage your workspace</h2><div className="actions"><Button onClick={() => navigate('Course Library')}>Course Library <ArrowRight size={16}/></Button><Button secondary onClick={() => navigate('Submissions')}>Review submissions</Button></div></section></>
 }
 function App() {
-  const adminPortal = /^\/admin\/?$/.test(window.location.pathname)
+  const adminPortal = /^\/admin(?:\/|$)/i.test(window.location.pathname)
   const [user, setUser] = useState(undefined)
   const [data, setData] = useState(empty)
   const [page, setPage] = useState('Overview')
@@ -477,7 +477,12 @@ function App() {
     let active = true
     async function loadSession() {
       const current = await api('/me').catch(() => null)
-      if (active) setUser(current)
+      if (!active) return
+      if (adminPortal && current && current.role !== 'admin') {
+        window.location.replace('/')
+        return
+      }
+      setUser(current)
     }
     loadSession()
     return () => { active = false }
@@ -514,8 +519,8 @@ function App() {
   async function logout() {
     try { await api('/logout', 'POST', {}); onSession(null) } catch (e) { setError(e.message) }
   }
-  if (user === undefined) return <div className="loading"><Brand/><p>Opening your workspace…</p></div>
-  if (!user || (adminPortal && user.role !== 'admin')) return <Auth adminPortal={adminPortal} onSession={onSession}/>
+  if (user === undefined || (adminPortal && user && user.role !== 'admin')) return <div className="loading"><Brand/><p>Opening your workspace…</p></div>
+  if (!user) return <Auth adminPortal={adminPortal} onSession={onSession}/>
   const admin = user.role === 'admin'
   const item = data.content.find(x => x._id === openId)
   const kind = Object.keys(types).find(key => types[key].name === page)

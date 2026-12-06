@@ -19,12 +19,19 @@ CREATE TABLE IF NOT EXISTS content (
   kind text NOT NULL CHECK (kind IN ('task', 'project', 'module', 'note', 'quiz')),
   questions jsonb NOT NULL DEFAULT '[]',
   attachment jsonb,
+  assigned_student_id text REFERENCES users (id),
   archived boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 DO $$
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_attribute WHERE attrelid = 'content'::regclass
+      AND attname = 'assigned_student_id' AND NOT attisdropped
+  ) THEN
+    ALTER TABLE content ADD COLUMN assigned_student_id text REFERENCES users (id);
+  END IF;
   IF EXISTS (
     SELECT 1 FROM pg_constraint
     WHERE conrelid = 'content'::regclass AND conname = 'content_kind_check'
@@ -35,6 +42,7 @@ BEGIN
   END IF;
 END
 $$;
+CREATE INDEX IF NOT EXISTS content_assigned_student_idx ON content (assigned_student_id) WHERE NOT archived;
 CREATE INDEX IF NOT EXISTS content_active_track_idx ON content (track, created_at) WHERE NOT archived;
 
 CREATE TABLE IF NOT EXISTS submissions (

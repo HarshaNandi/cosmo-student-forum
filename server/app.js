@@ -15,6 +15,11 @@ function string(value, max, min = 0) {
   if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max) fail(400, 'Check the required fields and their length.')
   return value.trim()
 }
+function emailAddress(value) {
+  const email = string(value, 254, 3).toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email address.')
+  return email
+}
 function safeUser(user) {
   return { _id: user.id, name: user.name, email: user.email, track: user.track, bio: user.bio, role: user.role }
 }
@@ -52,9 +57,8 @@ api.use(async (req, res, next) => {
 
 api.post('/register', async (req, res) => {
   const name = string(req.body.name, 80, 2)
-  const email = string(req.body.email, 254, 3).toLowerCase()
+  const email = emailAddress(req.body.email)
   const password = req.body.password
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email address.')
   if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) fail(400, 'Use a password of at least 8 characters and at most 72 bytes.')
   const { track } = req.body
   if (!tracks.includes(track)) fail(400, 'Choose a learning track to sign up.')
@@ -97,14 +101,27 @@ api.patch('/me', async (req, res) => {
   )
   res.json(safeUser(user))
 })
+api.patch('/students/:id', adminOnly, async (req, res) => {
+  if (!isId(req.params.id)) fail(404, 'Student unavailable.')
+  const { name, email, bio, track } = req.body
+  if (track !== undefined && !tracks.includes(track)) fail(400, 'Choose a valid learning track.')
+  const student = await one(`
+    UPDATE users SET name = COALESCE($2, name), email = COALESCE($3, email),
+      bio = COALESCE($4, bio), track = COALESCE($5, track)
+    WHERE id = $1 AND role = 'student' RETURNING id, name, email, bio, track, role
+  `, [req.params.id, name === undefined ? null : string(name, 80, 2),
+    email === undefined ? null : emailAddress(email), bio === undefined ? null : string(bio, 600), track ?? null])
+  if (!student) fail(404, 'Student unavailable.')
+  res.json(safeUser(student))
+})
 api.get('/workspace', async (req, res) => {
   const admin = req.user.role === 'admin'
   const [content, submissions, doubts, students] = await Promise.all([
     query(`
-      SELECT id, title, description, body, track, kind, questions, archived,
+      SELECT id, title, description, body, track, kind, questions, archived, assigned_student_id AS "assignedStudentId",
         attachment - 'data' AS attachment, created_at AS "createdAt", updated_at AS "updatedAt"
-      FROM content WHERE NOT archived AND ($1 OR track = $2) ORDER BY created_at, id
-    `, [admin, req.user.track]),
+      FROM content WHERE NOT archived AND ($1 OR assigned_student_id = $3 OR (assigned_student_id IS NULL AND track = $2)) ORDER BY created_at, id
+    `, [admin, req.user.track, req.user.id]),
     query(`
       SELECT s.id AS "_id", s.response, s.answers, s.score, s.feedback,
         s.submitted_at AS "submittedAt", s.updated_at AS "updatedAt",
@@ -119,7 +136,7 @@ api.get('/workspace', async (req, res) => {
       FROM doubts d JOIN users u ON u.id = d.student_id
       WHERE ($1 OR d.student_id = $2) ORDER BY d.created_at DESC, d.id
     `, [admin, req.user.id]),
-    admin ? query(`SELECT id AS "_id", name, email, track, created_at AS "createdAt" FROM users WHERE role = 'student' ORDER BY created_at DESC, id`) : { rows: [] }
+    admin ? query(`SELECT id AS "_id", name, email, track, bio, created_at AS "createdAt" FROM users WHERE role = 'student' ORDER BY created_at DESC, id`) : { rows: [] }
   ])
   res.json({ content: content.rows.map(item => safeContent(item, admin)), submissions: submissions.rows, doubts: doubts.rows, students: students.rows })
 })
@@ -127,8 +144,8 @@ async function getContent(req, res, next) {
   if (!isId(req.params.id)) fail(404, 'Material unavailable.')
   req.material = await one(`
     SELECT id, track, kind, questions, CASE WHEN $4 THEN attachment END AS attachment
-    FROM content WHERE id = $1 AND NOT archived AND ($2 OR track = $3)
-  `, [req.params.id, req.user.role === 'admin', req.user.track, ['GET', 'HEAD'].includes(req.method)])
+    FROM content WHERE id = $1 AND NOT archived AND ($2 OR assigned_student_id = $5 OR (assigned_student_id IS NULL AND track = $3))
+  `, [req.params.id, req.user.role === 'admin', req.user.track, ['GET', 'HEAD'].includes(req.method), req.user.id])
   if (!req.material) fail(404, 'Material unavailable.')
   next()
 }
@@ -169,14 +186,24 @@ function materialInput(body, previous) {
   }
   return data
 }
+async function publishMaterial(data, studentId = null) {
+  return one(`
+    INSERT INTO content (id, track, kind, title, description, body, questions, attachment, assigned_student_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    RETURNING id, track, kind, title, description, body, questions, attachment - 'data' AS attachment,
+      assigned_student_id AS "assignedStudentId"
+  `, [randomUUID(), data.track, data.kind, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment ?? null, studentId])
+}
 api.post('/content', adminOnly, async (req, res) => {
-  const data = materialInput(req.body)
-  const item = await one(`
-    INSERT INTO content (id, track, kind, title, description, body, questions, attachment)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-    RETURNING id, track, kind, title, description, body, questions, attachment - 'data' AS attachment
-  `, [randomUUID(), data.track, data.kind, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment ?? null])
-  res.status(201).json(safeContent(item, true))
+  res.status(201).json(safeContent(await publishMaterial(materialInput(req.body)), true))
+})
+api.post('/students/:id/tasks', adminOnly, async (req, res) => {
+  if (!isId(req.params.id)) fail(404, 'Student unavailable.')
+  const student = await one("SELECT id, track FROM users WHERE id = $1 AND role = 'student'", [req.params.id])
+  if (!student) fail(404, 'Student unavailable.')
+  if (!student.track) fail(400, 'Set the student’s learning track before assigning a task.')
+  const data = materialInput({ ...req.body, track: student.track, kind: 'task' })
+  res.status(201).json(safeContent(await publishMaterial(data, student.id), true))
 })
 api.patch('/content/:id', adminOnly, getContent, async (req, res) => {
   const data = materialInput(req.body, req.material)
@@ -207,7 +234,8 @@ api.post('/content/:id/submit', studentOnly, getContent, async (req, res) => {
   const fields = 'id AS "_id", student_id AS student, content_id AS content, response, answers, score, feedback, submitted_at AS "submittedAt", updated_at AS "updatedAt"'
   const submission = await one(`
     INSERT INTO submissions (student_id, content_id, id, response, answers, score)
-    SELECT $1, c.id, $3, $4, $5, $6 FROM content c WHERE c.id = $2 AND NOT c.archived
+    SELECT u.id, c.id, $3, $4, $5, $6 FROM content c JOIN users u ON u.id = $1
+    WHERE c.id = $2 AND NOT c.archived AND (c.assigned_student_id = u.id OR (c.assigned_student_id IS NULL AND c.track = u.track))
     ON CONFLICT (student_id, content_id) DO NOTHING RETURNING ${fields}
   `, [...ids, randomUUID(), data.response ?? null, data.answers ?? null, data.score ?? null])
   const saved = submission ?? await one(`SELECT ${fields} FROM submissions WHERE student_id = $1 AND content_id = $2`, ids)

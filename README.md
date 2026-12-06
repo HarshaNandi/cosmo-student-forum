@@ -24,6 +24,9 @@ Neon starts with an empty PostgreSQL database. Previous MongoDB accounts, notes,
 
 ## Workflows
 
+- In **Students**, open a student to see their progress, edit their name, login email, bio, and track, review submissions and doubts, and assign individual tasks.
+- Personal tasks are visible to their assigned student and admins. They remain available if that student changes tracks.
+
 - Students can switch tracks in their profile. Their earlier submissions and instructor replies stay in their account.
 - Tasks and projects accept written answers or repository, notebook, and deployment links. An instructor evaluates them with a percentage score and feedback.
 - MCQs are scored when submitted. Each student gets one recorded submission per item. Quiz answer keys are visible only to admins.

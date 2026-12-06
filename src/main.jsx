@@ -117,7 +117,7 @@ function Stats({ data }) {
 function Empty({ children }) { return <div className="empty">{children}</div> }
 function ItemRow({ item, submission, onOpen }) {
   const { Icon, tone, single } = types[item.kind]
-  return <button className="item-row" onClick={onOpen}><span className={'tile ' + tone}><Icon size={18}/></span><span className="row-copy"><strong>{item.title}</strong><small>{single} · {item.description}</small></span>{submission && <span className="pill green">Completed</span>}<ChevronRight size={17}/></button>
+  return <button className="item-row" onClick={onOpen}><span className={'tile ' + tone}><Icon size={18}/></span><span className="row-copy"><strong>{item.title}</strong><small>{item.assignedStudentId ? 'Personal task' : single} · {item.description}</small></span>{submission && <span className="pill green">Completed</span>}<ChevronRight size={17}/></button>
 }
 function Hero({ user, data, open, navigate }) {
   const next = data.content.find(x => !data.submissions.some(s => s.content?._id === x._id))
@@ -165,10 +165,10 @@ function Doubts({ data, admin, save }) {
       {admin ? <form onSubmit={e => { e.preventDefault(); save('/doubts/' + doubt._id, 'PATCH', Object.fromEntries(new FormData(e.currentTarget))) }}><label>Instructor reply<textarea name="reply" defaultValue={doubt.reply} required minLength="3" maxLength="4000" rows="3"/></label><Button>Save reply</Button></form> : doubt.reply && <div className="submission-result"><strong>Instructor reply</strong><p className="preserve">{doubt.reply}</p></div>}</section>) : <Empty>No questions yet.</Empty>}</div>
   </>
 }
-function Progress({ data }) {
-  return <><Heading title="My Progress" description="Review completed work, scores, and instructor feedback."/><Stats data={data}/><section className="panel detail"><h2>Submission history</h2>{data.submissions.length ? data.submissions.map(s => <div className="history" key={s._id}><div><strong>{s.content?.title ?? 'Course material'}</strong><small>{trackNames[s.content?.track]} · {date(s.submittedAt)}</small>{s.feedback && <p className="preserve">{s.feedback}</p>}</div><span className="pill green">{s.score != null ? s.score + '%' : readingMaterial(s.content?.kind) ? 'Read' : 'Submitted'}</span></div>) : <Empty>No completed work yet.</Empty>}</section></>
+function Progress({ data, title = 'My Progress' }) {
+  return <><Heading title={title} description="Review completed work, scores, and instructor feedback."/><Stats data={data}/><section className="panel detail"><h2>Submission history</h2>{data.submissions.length ? data.submissions.map(s => <div className="history" key={s._id}><div><strong>{s.content?.title ?? 'Course material'}</strong><small>{trackNames[s.content?.track]} · {date(s.submittedAt)}</small>{s.feedback && <p className="preserve">{s.feedback}</p>}</div><span className="pill green">{s.score != null ? s.score + '%' : readingMaterial(s.content?.kind) ? 'Read' : 'Submitted'}</span></div>) : <Empty>No completed work yet.</Empty>}</section></>
 }
-function ContentEditor({ item, save, close }) {
+function ContentEditor({ item, save, close, student }) {
   const [kind, setKind] = useState(item?.kind ?? 'task')
   const [questions, setQuestions] = useState(item?.questions?.length ? item.questions : [{ prompt: '', options: ['', ''], correct: 0 }])
   const [error, setError] = useState('')
@@ -191,11 +191,12 @@ function ContentEditor({ item, save, close }) {
         data.attachment = { name: file.name, data: encoded }
       } catch (e) { setError(e.message); return }
     }
-    if (await save('/content' + (item ? '/' + item._id : ''), item ? 'PATCH' : 'POST', data)) close()
+    const path = item ? '/content/' + item._id : student ? '/students/' + student._id + '/tasks' : '/content'
+    if (await save(path, item ? 'PATCH' : 'POST', data)) close()
   }
-  return <><button className="text-button back" onClick={close}><ArrowLeft size={16}/> Course library</button><Heading title={item ? 'Edit material' : 'Add material'} description="Publish learning material to a track."/><section className="panel detail"><form onSubmit={submit}>
-    <div className="field-grid"><label>Type<select value={kind} disabled={!!item} onChange={e => setKind(e.target.value)}>{Object.entries(types).map(([key, x]) => <option key={key} value={key}>{x.single}</option>)}</select></label>
-    <label>Track<select name="track" defaultValue={item?.track} disabled={!!item}>{Object.entries(trackNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label></div>
+  return <><button className="text-button back" onClick={close}><ArrowLeft size={16}/> {student ? 'Back to student' : 'Course library'}</button><Heading title={item ? 'Edit material' : student ? 'Assign a personal task' : 'Add material'} description={student ? 'Assigned only to ' + student.name + '.' : 'Publish learning material to a track.'}/><section className="panel detail"><form onSubmit={submit}>
+    <div className="field-grid"><label>Type<select value={kind} disabled={!!item || !!student} onChange={e => setKind(e.target.value)}>{Object.entries(types).map(([key, x]) => <option key={key} value={key}>{x.single}</option>)}</select></label>
+    <label>Track<select name="track" defaultValue={item?.track ?? student?.track} disabled={!!item || !!student}>{Object.entries(trackNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label></div>
     <label>Title<input name="title" defaultValue={item?.title} required minLength="2" maxLength="120"/></label><label>Summary<textarea name="description" defaultValue={item?.description} required minLength="2" maxLength="500" rows="2"/></label>
     <label>{readingMaterial(kind) ? types[kind].single + ' text' : 'Instructions'}<textarea name="body" defaultValue={item?.body} maxLength="15000" rows="4"/></label>
     {kind !== 'quiz' && <><label>Attach a PDF, PowerPoint, Word, or text file (up to 2 MB)<input name="file" type="file" accept={attachmentAccept}/></label>{item?.attachment && <label className="radio"><input name="removeAttachment" type="checkbox"/>Remove {item.attachment.name}</label>}</>}
@@ -206,7 +207,7 @@ function ContentEditor({ item, save, close }) {
       {q.options.length > 2 && <Button secondary type="button" onClick={() => change(i, { options: q.options.slice(0, -1), correct: Math.min(q.correct, q.options.length - 2) })}>Remove last option</Button>}
       {questions.length > 1 && <button className="text-button" type="button" onClick={() => setQuestions(questions.filter((_, index) => index !== i))}>Remove question</button>}</div>
       </fieldset>)}{questions.length < 30 && <Button secondary type="button" onClick={() => setQuestions([...questions, { prompt: '', options: ['', ''], correct: 0 }])}><Plus size={16}/> Add question</Button>}</>}
-    <ErrorText error={error}/><Button>{item ? 'Save changes' : 'Publish material'} <Check size={16}/></Button>
+    <ErrorText error={error}/><Button>{item ? 'Save changes' : student ? 'Assign task' : 'Publish material'} <Check size={16}/></Button>
   </form></section></>
 }
 function AdminLibrary({ data, save }) {
@@ -215,14 +216,14 @@ function AdminLibrary({ data, save }) {
   if (editor) return <ContentEditor item={editor === 'new' ? null : editor} save={save} close={() => setEditor(null)}/>
   return <><Heading title="Course Library" description="Create tasks, modules, projects, notes, and quizzes."><Button onClick={() => setEditor('new')}><Plus size={17}/> Add material</Button></Heading>
     <section className="panel detail"><label>Filter by track<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All tracks</option>{Object.entries(trackNames).map(([key, name]) => <option value={key} key={key}>{name}</option>)}</select></label>
-      {data.content.filter(x => !filter || x.track === filter).map(item => <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{trackNames[item.track]} · {types[item.kind].single}</small></div><div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => { if (window.confirm('Archive this material and remove it from the student track?')) save('/content/' + item._id, 'DELETE') }}>Archive</button></div></div>)}
+      {data.content.filter(x => !filter || x.track === filter).map(item => <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{trackNames[item.track]} · {types[item.kind].single}{item.assignedStudentId && ' · Assigned to ' + (data.students.find(s => s._id === item.assignedStudentId)?.name ?? 'one student')}</small></div><div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => { if (window.confirm('Archive this material and remove it from the student track?')) save('/content/' + item._id, 'DELETE') }}>Archive</button></div></div>)}
       {!data.content.some(x => !filter || x.track === filter) && <Empty>No published material in this view.</Empty>}
     </section></>
 }
-function Review({ data, save }) {
+function Review({ data, save, individual = false }) {
   const [filter, setFilter] = useState('')
   const submissions = data.submissions.filter(s => !filter || s.student?._id === filter)
-  return <><Heading title="Submissions" description="Review student work and share grades and feedback."/><section className="panel detail"><label>Filter by student<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All students</option>{data.students.map(s => <option value={s._id} key={s._id}>{s.name} ({s.email})</option>)}</select></label></section>
+  return <><Heading title="Submissions" description="Review student work and share grades and feedback."/>{!individual && <section className="panel detail"><label>Filter by student<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All students</option>{data.students.map(s => <option value={s._id} key={s._id}>{s.name} ({s.email})</option>)}</select></label></section>}
     <div className="stack">{submissions.length ? submissions.map(s => <section className="panel detail" key={s._id}><h2>{s.content?.title ?? 'Course material'}</h2><small className="muted">{s.student?.name} · {trackNames[s.content?.track]} · {date(s.submittedAt)}</small>
       {s.response && <p className="preserve">{s.response}</p>}
       {['task', 'project'].includes(s.content?.kind) ? <form onSubmit={e => { e.preventDefault(); const fields = new FormData(e.currentTarget); save('/submissions/' + s._id, 'PATCH', { score: Number(fields.get('score')), feedback: fields.get('feedback') }) }}>
@@ -230,15 +231,84 @@ function Review({ data, save }) {
       </form> : <p>{s.score == null ? 'Marked as read' : 'Quiz score: ' + s.score + '%'}</p>}
     </section>) : <Empty>No submissions in this view.</Empty>}</div></>
 }
-function Students({ data }) {
+function studentContent(content, student) {
+  return content.filter(item => item.assignedStudentId ? item.assignedStudentId === student._id : item.track === student.track)
+}
+function StudentDetails({ student, data, save, close }) {
+  const [section, setSection] = useState('Progress')
+  const [editor, setEditor] = useState(null)
+  const sections = ['Progress', 'Profile', 'Personal tasks', 'Submissions', 'Doubts']
+  const individual = {
+    content: studentContent(data.content, student),
+    submissions: data.submissions.filter(item => item.student?._id === student._id),
+    doubts: data.doubts.filter(item => item.student?._id === student._id)
+  }
+  const assigned = individual.content.filter(item => item.assignedStudentId === student._id)
+  const studentPath = '/students/' + student._id
+  if (editor) return <ContentEditor item={editor === 'new' ? null : editor} student={student} save={save} close={() => setEditor(null)}/>
+  return <>
+    <button className="text-button back" onClick={close}><ArrowLeft size={16}/> All students</button>
+    <Heading title={student.name} description={student.email + ' · ' + (trackNames[student.track] ?? 'No track selected')}/>
+    <div className="actions student-sections" aria-label="Student details">
+      {sections.map(label => <Button key={label} secondary={section !== label} aria-pressed={section === label} onClick={() => setSection(label)}>{label}</Button>)}
+    </div>
+    {section === 'Progress' && <>
+      <Progress title="Student progress" data={individual}/>
+      <section className="panel detail"><h2>Active learning material</h2>
+        {individual.content.length ? individual.content.map(item => {
+          const submission = individual.submissions.find(record => record.content?._id === item._id)
+          return <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{item.assignedStudentId ? 'Personal task' : types[item.kind].single}</small></div>
+            <span className={'pill ' + (submission ? 'green' : 'orange')}>{submission ? submission.score == null ? 'Completed' : submission.score + '%' : 'Pending'}</span></div>
+        }) : <Empty>No active material yet.</Empty>}
+      </section>
+    </>}
+    {section === 'Profile' && <section className="panel detail"><h2>Edit student profile</h2>
+      <form key={JSON.stringify([student.name, student.email, student.bio, student.track])} onSubmit={e => {
+        e.preventDefault()
+        const fields = Object.fromEntries(new FormData(e.currentTarget))
+        if (!fields.track) delete fields.track
+        save(studentPath, 'PATCH', fields)
+      }}>
+        <label>Name<input name="name" defaultValue={student.name} required minLength="2" maxLength="80"/></label>
+        <label>Login email<input name="email" type="email" defaultValue={student.email} required maxLength="254"/></label>
+        <label>Learning track<select name="track" defaultValue={student.track ?? ''}>
+          {!student.track && <option value="">No track selected</option>}
+          {Object.entries(trackNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select></label>
+        <label>Bio<textarea name="bio" defaultValue={student.bio} rows="4" maxLength="600"/></label>
+        <Button>Save student profile <Check size={16}/></Button>
+      </form>
+    </section>}
+    {section === 'Personal tasks' && <>
+      <Heading title="Personal tasks" description={student.track ? 'These tasks are available only to this student.' : 'Set a learning track in Profile before assigning a task.'}>
+        <Button disabled={!student.track} onClick={() => setEditor('new')}><Plus size={16}/> Assign task</Button>
+      </Heading>
+      <section className="panel detail">{assigned.length ? assigned.map(item => <div className="history" key={item._id}>
+        <div><strong>{item.title}</strong><small>{individual.submissions.some(s => s.content?._id === item._id) ? 'Submitted' : 'Pending'}</small></div>
+        <div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => {
+          if (window.confirm('Archive this personal task?')) save('/content/' + item._id, 'DELETE')
+        }}>Archive</button></div>
+      </div>) : <Empty>No active personal tasks.</Empty>}</section>
+    </>}
+    {section === 'Submissions' && <Review data={individual} save={save} individual/>}
+    {section === 'Doubts' && <Doubts data={individual} save={save} admin/>}
+  </>
+}
+function Students({ data, save }) {
   const [search, setSearch] = useState('')
+  const [selection, setSelection] = useState('')
+  const selected = data.students.find(student => student._id === selection)
+  if (selected) return <StudentDetails key={selected._id} student={selected} data={data} save={save} close={() => setSelection('')}/>
   const visible = data.students.filter(s => (s.name + ' ' + s.email).toLowerCase().includes(search.toLowerCase()))
   return <><Heading title="Students" description="Track enrollment, completion, and performance."/><section className="panel detail"><label>Search students<input placeholder="Search by name or email" value={search} onChange={e => setSearch(e.target.value)}/></label>
     {visible.length ? visible.map(s => {
-      const active = data.content.filter(item => item.track === s.track)
+      const active = studentContent(data.content, s)
       const done = data.submissions.filter(x => x.student?._id === s._id && active.some(item => item._id === x.content?._id))
       const graded = done.filter(x => x.score != null)
-      return <div className="history" key={s._id}><div><strong>{s.name}</strong><small>{s.email} · {trackNames[s.track] ?? 'No track selected'}</small></div><div className="student-stat"><strong>{done.length}/{active.length} completed</strong><small>{graded.length ? Math.round(graded.reduce((n, x) => n + x.score, 0) / graded.length) + '% average' : 'No grades yet'}</small></div></div>
+      return <div className="history" key={s._id}>
+        <div><button className="text-button" onClick={() => { setSelection(s._id); window.scrollTo(0, 0) }}>{s.name}</button><small>{s.email} · {trackNames[s.track] ?? 'No track selected'}</small></div>
+        <div className="student-stat"><strong>{done.length}/{active.length} completed</strong><small>{graded.length ? Math.round(graded.reduce((n, x) => n + x.score, 0) / graded.length) + '% average' : 'No grades yet'}</small></div>
+      </div>
     }) : <Empty>No matching students.</Empty>}
   </section></>
 }
@@ -325,7 +395,7 @@ function App() {
   else if (page === 'Ask a Doubt' || page === 'Doubts') view = <Doubts data={data} admin={admin} save={save}/>
   else if (page === 'Course Library') view = <AdminLibrary data={data} save={save}/>
   else if (page === 'Submissions') view = <Review data={data} save={save}/>
-  else if (page === 'Students') view = <Students data={data}/>
+  else if (page === 'Students') view = <Students data={data} save={save}/>
   else if (kind) {
     const items = data.content.filter(x => x.kind === kind)
     view = <><Heading title={page} description={'Explore ' + page.toLowerCase() + ' for ' + trackNames[user.track] + '.'}/><section className="panel detail">{items.length ? items.map(x => <ItemRow key={x._id} item={x} submission={data.submissions.find(s => s.content?._id === x._id)} onOpen={() => open(x)}/>) : <Empty>No {page.toLowerCase()} published for this track yet.</Empty>}</section></>

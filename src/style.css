@@ -150,3 +150,9 @@ legend{font-size:14px;font-weight:800;padding:0 5px}
 .nav-external svg:last-child{margin-left:auto}
 
 .student-sections{margin-bottom:24px}
+
+.completion-bar{appearance:none;display:block;width:100%;height:7px;border:0;border-radius:8px;background:#e5e7e2;overflow:hidden}
+.completion-bar::-webkit-progress-bar{background:#e5e7e2;border-radius:8px}
+.completion-bar::-webkit-progress-value{background:#c04d25;border-radius:8px}
+.completion-bar::-moz-progress-bar{background:#c04d25;border-radius:8px}
+.submission-progress{display:grid;gap:6px;margin-top:14px;max-width:320px}

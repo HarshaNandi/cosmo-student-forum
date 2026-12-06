@@ -101,15 +101,24 @@ function TrackPicker({ current, onPick }) {
     </button>
   })}</div>
 }
-function Metric({ Icon, tone, label, value, detail }) {
-  return <div className="metric"><div className="metric-head"><span className={'tile ' + tone}><Icon size={19}/></span><span>{label}</span></div><strong>{value}</strong><small>{detail}</small></div>
+function Metric({ Icon, tone, label, value, detail, children }) {
+  return <div className="metric"><div className="metric-head"><span className={'tile ' + tone}><Icon size={19}/></span><span>{label}</span></div><strong>{value}</strong>{children}<small>{detail}</small></div>
+}
+function activeSubmissions(data) {
+  const available = new Set(data.content.map(item => item._id))
+  return data.submissions.filter(submission => available.has(submission.content?._id))
+}
+function CompletionBar({ completed, total }) {
+  return <progress className="completion-bar" aria-label="Learning progress" aria-valuetext={completed + ' of ' + total + ' items completed'} value={completed} max={Math.max(total, 1)}/>
 }
 function Stats({ data }) {
-  const active = data.submissions.filter(x => data.content.some(item => item._id === x.content?._id))
+  const active = activeSubmissions(data)
   const scored = active.filter(x => x.score != null)
   const percent = data.content.length ? Math.round(active.length * 100 / data.content.length) : 0
   return <div className="metrics">
-    <Metric Icon={Target} tone="orange" label="Track progress" value={percent + '%'} detail={active.length + ' of ' + data.content.length + ' items completed'}/>
+    <Metric Icon={Target} tone="orange" label="Track progress" value={percent + '%'} detail={active.length + ' of ' + data.content.length + ' items completed'}>
+      <CompletionBar completed={active.length} total={data.content.length}/>
+    </Metric>
     <Metric Icon={ClipboardList} tone="purple" label="Tasks submitted" value={active.filter(x => x.content.kind === 'task').length} detail="Submitted assignments"/>
     <Metric Icon={FolderKanban} tone="blue" label="Projects submitted" value={active.filter(x => x.content.kind === 'project').length} detail="Hands-on learning"/>
     <Metric Icon={ChartNoAxesColumnIncreasing} tone="green" label="Average score" value={scored.length ? Math.round(scored.reduce((n, x) => n + x.score, 0) / scored.length) + '%' : '—'} detail="Graded work and quizzes"/>
@@ -150,14 +159,16 @@ function PersonalTasks({ data, open }) {
     })}
   </>
 }
-function StudentItem({ item, submission, save, back }) {
+function StudentItem({ item, submission, data, save, back }) {
   const { Icon, tone, single } = types[item.kind]
   return <><button className="text-button back" onClick={back}><ArrowLeft size={16}/> Back</button><div className="welcome"><div className={'tile ' + tone}><Icon size={21}/></div><h1>{item.title}</h1><p>{item.description}</p></div><section className="panel detail">
     {item.body && <p className="preserve">{item.body}</p>}
     {item.attachment && <a className="button secondary download" href={'/api/content/' + item._id + '/attachment'}><ArrowDownToLine size={17}/> Download {item.attachment.name}</a>}
     {submission ? <div className="submission-result"><strong>{submission.score != null ? 'Score: ' + submission.score + '%' : readingMaterial(item.kind) ? 'Marked as read' : item.assignedStudentId ? 'Completed · submitted for review' : 'Submitted for review'}</strong>
       {submission.response && <p className="preserve">{submission.response}</p>}{submission.feedback && <><h3>Instructor feedback</h3><p className="preserve">{submission.feedback}</p></>}
-      {item.kind === 'quiz' && <p>Your quiz attempt has been recorded.</p>}</div> :
+      {item.kind === 'quiz' && <p>Your quiz attempt has been recorded.</p>}
+      <div className="submission-progress"><small>Track progress</small><CompletionBar completed={activeSubmissions(data).length} total={data.content.length}/></div>
+    </div> :
       <form key={item._id} onSubmit={e => { e.preventDefault(); const fields = new FormData(e.currentTarget); save('/content/' + item._id + '/submit', 'POST', item.kind === 'quiz' ? { answers: item.questions.map((_, i) => Number(fields.get('q' + i))) } : { response: fields.get('response') }) }}>
         {item.kind === 'quiz' && item.questions.map((q, i) => <fieldset key={q._id}><legend>{i + 1}. {q.prompt}</legend>{q.options.map((option, j) => <label className="radio" key={j}><input type="radio" required name={'q' + i} value={j}/>{option}</label>)}</fieldset>)}
         {['task', 'project'].includes(item.kind) && <label>Your submission<textarea required minLength="3" maxLength="15000" placeholder="Paste a link or write your response…" name="response" rows="5"/></label>}
@@ -341,6 +352,7 @@ function App() {
   const [data, setData] = useState(empty)
   const [page, setPage] = useState('Overview')
   const [openId, setOpenId] = useState(null)
+  const [taskFilter, setTaskFilter] = useState('All')
   const [menu, setMenu] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -403,7 +415,7 @@ function App() {
   const nav = admin ? adminNav : studentNav
   let view
   if (!admin && !user.track && page !== 'Profile') view = <><Heading title="Choose your learning track" description="Pick a track to start. You can switch in your profile."/><TrackPicker current={user.track} onPick={track => update({ track })}/></>
-  else if (item) view = <StudentItem item={item} submission={chosen} save={save} back={() => setOpenId(null)}/>
+  else if (item) view = <StudentItem item={item} submission={chosen} data={data} save={save} back={() => setOpenId(null)}/>
   else if (page === 'Profile') view = <Profile user={user} update={update}/>
   else if (page === 'Overview') view = admin ? <AdminOverview data={data} navigate={navigate}/> : <StudentOverview user={user} data={data} open={open} navigate={navigate}/>
   else if (page === 'Personal Tasks') view = <PersonalTasks data={data} open={open}/>
@@ -413,8 +425,21 @@ function App() {
   else if (page === 'Submissions') view = <Review data={data} save={save}/>
   else if (page === 'Students') view = <Students data={data} save={save}/>
   else if (kind) {
-    const items = data.content.filter(x => x.kind === kind)
-    view = <><Heading title={page} description={'Explore ' + page.toLowerCase() + ' for ' + trackNames[user.track] + '.'}/><section className="panel detail">{items.length ? items.map(x => <ItemRow key={x._id} item={x} submission={data.submissions.find(s => s.content?._id === x._id)} onOpen={() => open(x)}/>) : <Empty>No {page.toLowerCase()} published for this track yet.</Empty>}</section></>
+    const submissions = new Map(data.submissions.map(submission => [submission.content?._id, submission]))
+    const items = data.content.filter(item => item.kind === kind)
+    const visible = kind === 'task' && taskFilter !== 'All'
+      ? items.filter(item => submissions.has(item._id) === (taskFilter === 'Completed'))
+      : items
+    view = <>
+      <Heading title={page} description={'Explore ' + page.toLowerCase() + ' for ' + trackNames[user.track] + '.'}/>
+      {kind === 'task' && <div className="actions student-sections" role="group" aria-label="Filter tasks">
+        {['All', 'To do', 'Completed'].map(label => <Button key={label} secondary={taskFilter !== label} aria-pressed={taskFilter === label} onClick={() => setTaskFilter(label)}>{label}</Button>)}
+      </div>}
+      <section className="panel detail">
+        {visible.length ? visible.map(item => <ItemRow key={item._id} item={item} submission={submissions.get(item._id)} onOpen={() => open(item)}/>) :
+          <Empty>{items.length ? 'No tasks in this view.' : 'No ' + page.toLowerCase() + ' published for this track yet.'}</Empty>}
+      </section>
+    </>
   }
   return <div className="shell">{menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Close navigation"/>}
     <aside className={'sidebar ' + (menu ? 'menu-open' : '')}><Brand/><div className="side-content"><p className="nav-label">{admin ? 'ADMIN WORKSPACE' : 'WORKSPACE'}</p>

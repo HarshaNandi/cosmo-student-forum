@@ -156,3 +156,7 @@ legend{font-size:14px;font-weight:800;padding:0 5px}
 .completion-bar::-webkit-progress-value{background:#c04d25;border-radius:8px}
 .completion-bar::-moz-progress-bar{background:#c04d25;border-radius:8px}
 .submission-progress{display:grid;gap:6px;margin-top:14px;max-width:320px}
+
+.weekly-card>.pill{margin-bottom:10px}
+.weekly-report,.report-entry{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.report-links{margin-top:10px}

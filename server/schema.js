@@ -78,4 +78,37 @@ CREATE TABLE IF NOT EXISTS doubts (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS doubts_student_idx ON doubts (student_id, created_at);
+
+CREATE TABLE IF NOT EXISTS program_settings (
+  id integer PRIMARY KEY CHECK (id = 1),
+  start_date date NOT NULL
+);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_attribute WHERE attrelid = 'content'::regclass
+      AND attname = 'program_week' AND NOT attisdropped
+  ) THEN
+    ALTER TABLE content ADD COLUMN program_week integer CHECK (program_week BETWEEN 1 AND 4);
+  END IF;
+END
+$$;
+
+CREATE TABLE IF NOT EXISTS weekly_reports (
+  id text PRIMARY KEY,
+  student_id text NOT NULL REFERENCES users (id),
+  week integer NOT NULL CHECK (week BETWEEN 1 AND 4),
+  github_url text NOT NULL,
+  attachment jsonb NOT NULL,
+  submitted_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (student_id, week)
+);
+
+CREATE TABLE IF NOT EXISTS announcements (
+  id text PRIMARY KEY,
+  title text NOT NULL,
+  body text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 `

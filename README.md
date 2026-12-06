@@ -22,6 +22,13 @@ Use a database role that can create tables and indexes in the target database be
 
 Neon starts with an empty PostgreSQL database. Previous MongoDB accounts, notes, submissions, and doubts require a separate data migration. The previous database is untouched.
 
+## Four-week program
+
+- In the admin **Weekly Program** page, set the start date in India time. Weeks open at midnight IST, seven days apart. The start date can be changed until the program begins.
+- In **Course Library**, select **Program week** when publishing or editing a mission. Students can access weekly items after their week opens. Regular content can still be available immediately.
+- Students can upload a PDF or Word report (up to 2 MB) and a GitHub repository link from day seven of each week. They can replace an existing report, and uploads remain available after the program ends. Admins can review and download reports by week.
+- Use **Announcements** to publish updates for all students.
+
 ## Workflows
 
 - In **Students**, open a student to see their progress, edit their name, login email, bio, and track, review submissions and doubts, and assign individual tasks.

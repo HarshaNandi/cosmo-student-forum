@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { randomUUID } from 'node:crypto'
 import { attachmentTypes, maxAttachmentBytes } from '../shared/attachments.js'
+import { indiaMidnight, programSchedule, programWeeks } from './program.js'
 import { connect, isId, one, provisionAdmin, query, tracks, kinds } from './db.js'
 
 const api = express.Router()
@@ -114,14 +115,77 @@ api.patch('/students/:id', adminOnly, async (req, res) => {
   if (!student) fail(404, 'Student unavailable.')
   res.json(safeUser(student))
 })
+async function currentProgram() {
+  const settings = await one('SELECT start_date::text AS "startDate" FROM program_settings WHERE id = 1')
+  return settings ? programSchedule(settings.startDate) : null
+}
+function programWeek(value) {
+  const week = typeof value === 'string' && /^[1-4]$/.test(value) ? Number(value) : value
+  if (!Number.isInteger(week) || week < 1 || week > programWeeks) fail(400, 'Choose a week from 1 to 4.')
+  return week
+}
+api.patch('/program', adminOnly, async (req, res) => {
+  const start = req.body.startDate
+  const time = typeof start === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(start) ? indiaMidnight(start) : NaN
+  if (!Number.isFinite(time) || new Date(time + 19_800_000).toISOString().slice(0, 10) !== start) fail(400, 'Choose a valid program start date.')
+  const updated = await one(`
+    INSERT INTO program_settings (id, start_date) VALUES (1, $1)
+    ON CONFLICT (id) DO UPDATE SET start_date = EXCLUDED.start_date
+    WHERE program_settings.start_date > (now() AT TIME ZONE 'Asia/Kolkata')::date
+      OR program_settings.start_date = EXCLUDED.start_date
+    RETURNING start_date::text AS "startDate"
+  `, [start])
+  if (!updated) fail(409, 'The start date cannot be changed after the program begins.')
+  res.json(programSchedule(updated.startDate))
+})
+api.post('/announcements', adminOnly, async (req, res) => {
+  const announcement = await one(`
+    INSERT INTO announcements (id, title, body) VALUES ($1, $2, $3)
+    RETURNING id AS "_id", title, body, created_at AS "createdAt"
+  `, [randomUUID(), string(req.body.title, 120, 2), string(req.body.body, 5000, 2)])
+  res.status(201).json(announcement)
+})
+api.delete('/announcements/:id', adminOnly, async (req, res) => {
+  const announcement = await one('DELETE FROM announcements WHERE id = $1 RETURNING id', [req.params.id])
+  if (!announcement) fail(404, 'Announcement unavailable.')
+  res.json({ ok: true })
+})
+api.put('/reports/:week', studentOnly, async (req, res) => {
+  const week = programWeek(req.params.week)
+  const program = await currentProgram()
+  if (!program?.weeks[week - 1].reportsOpen) fail(403, 'Report submission for this week is still locked.')
+  const link = string(req.body.githubUrl, 500, 1)
+  let url
+  try { url = new URL(link) } catch { fail(400, 'Enter a valid GitHub repository link.') }
+  if (url.origin !== 'https://github.com' || url.username || url.password || !/^\/[\w.-]+\/[\w.-]+\/?$/.test(url.pathname)) {
+    fail(400, 'Enter a GitHub repository link such as https://github.com/owner/project.')
+  }
+  const attachment = fileInput(req.body.attachment, ['pdf', 'doc', 'docx'])
+  const report = await one(`
+    INSERT INTO weekly_reports (id, student_id, week, github_url, attachment)
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (student_id, week) DO UPDATE SET github_url = EXCLUDED.github_url,
+      attachment = EXCLUDED.attachment, submitted_at = now()
+    RETURNING id AS "_id", week, submitted_at AS "submittedAt"
+  `, [randomUUID(), req.user.id, week, url.origin + url.pathname, attachment])
+  res.json(report)
+})
+api.get('/reports/:id/attachment', async (req, res) => {
+  const report = await one('SELECT attachment FROM weekly_reports WHERE id = $1 AND ($2 OR student_id = $3)',
+    [req.params.id, req.user.role === 'admin', req.user.id])
+  if (!report) fail(404, 'Report unavailable.')
+  sendAttachment(res, report.attachment)
+})
 api.get('/workspace', async (req, res) => {
   const admin = req.user.role === 'admin'
-  const [content, submissions, doubts, students] = await Promise.all([
+  const program = await currentProgram()
+  const unlockedWeek = program?.weeks.filter(week => week.unlocked).length ?? 0
+  const [content, submissions, doubts, students, reports, announcements] = await Promise.all([
     query(`
-      SELECT id, title, description, body, track, kind, questions, archived, assigned_student_id AS "assignedStudentId",
+      SELECT id, title, description, body, track, kind, questions, archived, assigned_student_id AS "assignedStudentId", program_week AS "programWeek",
         attachment - 'data' AS attachment, created_at AS "createdAt", updated_at AS "updatedAt"
-      FROM content WHERE NOT archived AND ($1 OR assigned_student_id = $3 OR (assigned_student_id IS NULL AND track IN ($2, 'all'))) ORDER BY created_at, id
-    `, [admin, req.user.track, req.user.id]),
+      FROM content WHERE NOT archived AND ($1 OR assigned_student_id = $3 OR (assigned_student_id IS NULL AND track IN ($2, 'all'))) AND ($1 OR program_week IS NULL OR program_week <= $4) ORDER BY created_at, id
+    `, [admin, req.user.track, req.user.id, unlockedWeek]),
     query(`
       SELECT s.id AS "_id", s.response, s.answers, s.score, s.feedback,
         s.submitted_at AS "submittedAt", s.updated_at AS "updatedAt",
@@ -136,29 +200,42 @@ api.get('/workspace', async (req, res) => {
       FROM doubts d JOIN users u ON u.id = d.student_id
       WHERE ($1 OR d.student_id = $2) ORDER BY d.created_at DESC, d.id
     `, [admin, req.user.id]),
-    admin ? query(`SELECT id AS "_id", name, email, track, bio, created_at AS "createdAt" FROM users WHERE role = 'student' ORDER BY created_at DESC, id`) : { rows: [] }
+    admin ? query(`SELECT id AS "_id", name, email, track, bio, created_at AS "createdAt" FROM users WHERE role = 'student' ORDER BY created_at DESC, id`) : { rows: [] },
+    query(`
+      SELECT r.id AS "_id", r.week, r.github_url AS "githubUrl", r.attachment->>'name' AS filename,
+        r.submitted_at AS "submittedAt", jsonb_build_object('_id', u.id, 'name', u.name, 'email', u.email) AS student
+      FROM weekly_reports r JOIN users u ON u.id = r.student_id
+      WHERE ($1 OR r.student_id = $2) ORDER BY r.week, r.submitted_at DESC, r.id
+    `, [admin, req.user.id]),
+    query('SELECT id AS "_id", title, body, created_at AS "createdAt" FROM announcements ORDER BY created_at DESC, id')
   ])
-  res.json({ content: content.rows.map(item => safeContent(item, admin)), submissions: submissions.rows, doubts: doubts.rows, students: students.rows })
+  res.json({ content: content.rows.map(item => safeContent(item, admin)), submissions: submissions.rows, doubts: doubts.rows, students: students.rows, program, reports: reports.rows, announcements: announcements.rows })
 })
 async function getContent(req, res, next) {
   if (!isId(req.params.id)) fail(404, 'Material unavailable.')
   req.material = await one(`
-    SELECT id, track, kind, questions, CASE WHEN $4 THEN attachment END AS attachment
+    SELECT id, track, kind, questions, program_week AS "programWeek", CASE WHEN $4 THEN attachment END AS attachment
     FROM content WHERE id = $1 AND NOT archived AND ($2 OR assigned_student_id = $5 OR (assigned_student_id IS NULL AND track IN ($3, 'all')))
   `, [req.params.id, req.user.role === 'admin', req.user.track, ['GET', 'HEAD'].includes(req.method), req.user.id])
   if (!req.material) fail(404, 'Material unavailable.')
+  if (req.user.role !== 'admin' && req.material.programWeek && !(await currentProgram())?.weeks[req.material.programWeek - 1].unlocked) {
+    fail(404, 'Material unavailable.')
+  }
   next()
 }
 api.get('/content/:id/attachment', getContent, (req, res) => {
-  const file = req.material.attachment
-  if (!file?.data) fail(404, 'Attachment unavailable.')
-  res.set('X-Content-Type-Options', 'nosniff').attachment(file.name).type(file.type).send(Buffer.from(file.data, 'base64'))
+  if (!req.material.attachment?.data) fail(404, 'Attachment unavailable.')
+  sendAttachment(res, req.material.attachment)
 })
+function sendAttachment(res, file) {
+  res.set('X-Content-Type-Options', 'nosniff').attachment(file.name).type(file.type).send(Buffer.from(file.data, 'base64'))
+}
 function materialInput(body, previous) {
   const { track, kind } = body
   if (!kinds.includes(kind) || (!tracks.includes(track) && !(kind === 'task' && track === 'all'))) fail(400, 'Choose a valid audience and content type.')
   if (previous && (previous.kind !== kind || previous.track !== track)) fail(400, 'Create a new item to change its track or type.')
-  const data = { track, kind, title: string(body.title, 120, 2), description: string(body.description, 500, 2), body: string(body.body ?? '', 15000), questions: [] }
+  const data = { track, kind, title: string(body.title, 120, 2), description: string(body.description, 500, 2), body: string(body.body ?? '', 15000), questions: [],
+    programWeek: body.programWeek === undefined ? previous?.programWeek ?? null : body.programWeek === null ? null : programWeek(body.programWeek) }
   if (kind === 'quiz') {
     if (!Array.isArray(body.questions) || body.questions.length < 1 || body.questions.length > 30) fail(400, 'Add 1 to 30 questions.')
     data.questions = body.questions.map(q => {
@@ -168,31 +245,35 @@ function materialInput(body, previous) {
   }
   if (body.removeAttachment) data.attachment = null
   if (body.attachment) {
-    const { name, data: encoded } = body.attachment
-    const filename = string(name, 180, 1).replace(/[^-a-zA-Z0-9_. ]/g, '_')
-    const extension = filename.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
-    const type = Object.hasOwn(attachmentTypes, extension) ? attachmentTypes[extension] : undefined
-    if (kind === 'quiz' || !type || typeof encoded !== 'string' ||
-        encoded.length > 4 * Math.ceil(maxAttachmentBytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
-      fail(400, 'Upload a PDF, PowerPoint, Word, or plain-text file up to 2 MB.')
-    }
-    const bytes = Buffer.from(encoded, 'base64')
-    const signature = bytes.subarray(0, 8).toString('hex')
-    const expected = { pdf: '255044462d', ppt: 'd0cf11e0a1b11ae1', doc: 'd0cf11e0a1b11ae1', pptx: '504b0304', docx: '504b0304' }[extension]
-    if (bytes.length > maxAttachmentBytes || (expected && !signature.startsWith(expected))) {
-      fail(400, 'The attachment format or size is invalid.')
-    }
-    data.attachment = { name: filename, type, data: encoded }
+    if (kind === 'quiz') fail(400, 'Attachments are unavailable for quizzes.')
+    data.attachment = fileInput(body.attachment, Object.keys(attachmentTypes))
   }
   return data
 }
+function fileInput(file, extensions) {
+  const { name, data: encoded } = file ?? {}
+  const filename = string(name, 180, 1).replace(/[^-a-zA-Z0-9_. ]/g, '_')
+  const extension = filename.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
+  if (!extensions.includes(extension) || typeof encoded !== 'string' ||
+      encoded.length > 4 * Math.ceil(maxAttachmentBytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    fail(400, 'Choose a supported file up to 2 MB.')
+  }
+  const bytes = Buffer.from(encoded, 'base64')
+  const signature = bytes.subarray(0, 8).toString('hex')
+  const expected = { pdf: '255044462d', ppt: 'd0cf11e0a1b11ae1', doc: 'd0cf11e0a1b11ae1', pptx: '504b0304', docx: '504b0304' }[extension]
+  if (bytes.length > maxAttachmentBytes || (expected && !signature.startsWith(expected))) {
+    fail(400, 'The attachment format or size is invalid.')
+  }
+  return { name: filename, type: attachmentTypes[extension], data: encoded }
+}
+
 async function publishMaterial(data, studentId = null) {
   return one(`
-    INSERT INTO content (id, track, kind, title, description, body, questions, attachment, assigned_student_id)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    INSERT INTO content (id, track, kind, title, description, body, questions, attachment, assigned_student_id, program_week)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
     RETURNING id, track, kind, title, description, body, questions, attachment - 'data' AS attachment,
-      assigned_student_id AS "assignedStudentId"
-  `, [randomUUID(), data.track, data.kind, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment ?? null, studentId])
+      assigned_student_id AS "assignedStudentId", program_week AS "programWeek"
+  `, [randomUUID(), data.track, data.kind, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment ?? null, studentId, data.programWeek])
 }
 api.post('/content', adminOnly, async (req, res) => {
   res.status(201).json(safeContent(await publishMaterial(materialInput(req.body)), true))
@@ -209,10 +290,11 @@ api.patch('/content/:id', adminOnly, getContent, async (req, res) => {
   const data = materialInput(req.body, req.material)
   const item = await one(`
     UPDATE content SET title = $2, description = $3, body = $4, questions = $5,
-      attachment = CASE WHEN $6 THEN $7::jsonb ELSE attachment END, updated_at = now()
+      attachment = CASE WHEN $6 THEN $7::jsonb ELSE attachment END, program_week = $8, updated_at = now()
     WHERE id = $1 AND NOT archived
-    RETURNING id, track, kind, title, description, body, questions, attachment - 'data' AS attachment
-  `, [req.material.id, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment !== undefined, data.attachment ?? null])
+    RETURNING id, track, kind, title, description, body, questions, attachment - 'data' AS attachment,
+      assigned_student_id AS "assignedStudentId", program_week AS "programWeek"
+  `, [req.material.id, data.title, data.description, data.body, JSON.stringify(data.questions), data.attachment !== undefined, data.attachment ?? null, data.programWeek])
   if (!item) fail(404, 'Material unavailable.')
   res.json(safeContent(item, true))
 })
@@ -235,9 +317,9 @@ api.post('/content/:id/submit', studentOnly, getContent, async (req, res) => {
   const submission = await one(`
     INSERT INTO submissions (student_id, content_id, id, response, answers, score)
     SELECT u.id, c.id, $3, $4, $5, $6 FROM content c JOIN users u ON u.id = $1
-    WHERE c.id = $2 AND NOT c.archived AND (c.assigned_student_id = u.id OR (c.assigned_student_id IS NULL AND c.track IN (u.track, 'all')))
+    WHERE c.id = $2 AND NOT c.archived AND c.program_week IS NOT DISTINCT FROM $7::integer AND (c.assigned_student_id = u.id OR (c.assigned_student_id IS NULL AND c.track IN (u.track, 'all')))
     ON CONFLICT (student_id, content_id) DO NOTHING RETURNING ${fields}
-  `, [...ids, randomUUID(), data.response ?? null, data.answers ?? null, data.score ?? null])
+  `, [...ids, randomUUID(), data.response ?? null, data.answers ?? null, data.score ?? null, material.programWeek])
   const saved = submission ?? await one(`SELECT ${fields} FROM submissions WHERE student_id = $1 AND content_id = $2`, ids)
   if (!saved) fail(404, 'Material unavailable.')
   res.json(saved)

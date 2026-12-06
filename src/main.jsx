@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, Layers, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, Plus, Settings, Swords, Target, Users, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, CalendarDays, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CodeXml, Command, FolderKanban, GraduationCap, Layers, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Plus, Settings, Swords, Target, Users, X } from 'lucide-react'
 import { attachmentTypes, maxAttachmentBytes } from '../shared/attachments.js'
 import './style.css'
 
@@ -15,9 +15,9 @@ const types = {
 }
 const readingMaterial = kind => kind === 'note' || kind === 'module'
 const attachmentAccept = Object.keys(attachmentTypes).map(ext => '.' + ext).join(',')
-const empty = { content: [], submissions: [], doubts: [], students: [] }
-const studentNav = [['Overview', LayoutDashboard], ['Personal Tasks', Target], ...Object.values(types).map(x => [x.name, x.Icon]), ['My Progress', ChartNoAxesColumnIncreasing], ['Ask a Doubt', MessageCircle]]
-const adminNav = [['Overview', LayoutDashboard], ['Course Library', BookOpen], ['Submissions', ClipboardList], ['Students', Users], ['Doubts', MessageCircle]]
+const empty = { content: [], submissions: [], doubts: [], students: [], program: null, reports: [], announcements: [] }
+const studentNav = [['Overview', LayoutDashboard], ['Weekly Program', CalendarDays], ['Announcements', Megaphone], ['Personal Tasks', Target], ...Object.values(types).map(x => [x.name, x.Icon]), ['My Progress', ChartNoAxesColumnIncreasing], ['Ask a Doubt', MessageCircle]]
+const adminNav = [['Overview', LayoutDashboard], ['Weekly Program', CalendarDays], ['Announcements', Megaphone], ['Course Library', BookOpen], ['Submissions', ClipboardList], ['Students', Users], ['Doubts', MessageCircle]]
 const initials = name => name.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()
 const date = value => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
@@ -193,6 +193,115 @@ function Doubts({ data, admin, save }) {
 function Progress({ data, title = 'My Progress' }) {
   return <><Heading title={title} description="Review completed work, scores, and instructor feedback."/><Stats data={data}/><section className="panel detail"><h2>Submission history</h2>{data.submissions.length ? data.submissions.map(s => <div className="history" key={s._id}><div><strong>{s.content?.title ?? 'Course material'}</strong><small>{audienceName(s.content?.track)} · {date(s.submittedAt)}</small>{s.feedback && <p className="preserve">{s.feedback}</p>}</div><span className="pill green">{s.score != null ? s.score + '%' : readingMaterial(s.content?.kind) ? 'Read' : 'Submitted'}</span></div>) : <Empty>No completed work yet.</Empty>}</section></>
 }
+async function readUpload(file) {
+  if (file.size > maxAttachmentBytes) throw new Error('Choose a file no larger than 2 MB.')
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result.split(',')[1])
+    reader.onerror = () => reject(new Error('The file could not be read.'))
+    reader.readAsDataURL(file)
+  })
+  return { name: file.name, data }
+}
+function ReportLinks({ report }) {
+  return <div className="actions report-links">
+    <a className="button secondary" href={'/api/reports/' + report._id + '/attachment'}><ArrowDownToLine size={16}/> Download {report.filename}</a>
+    <a className="text-button" href={report.githubUrl} target="_blank" rel="noopener noreferrer">GitHub project <ArrowUpRight size={15}/></a>
+  </div>
+}
+function ReportForm({ week, report, save, busy }) {
+  const [error, setError] = useState('')
+  const [reading, setReading] = useState(false)
+  async function submit(e) {
+    e.preventDefault()
+    if (busy || reading) return
+    const form = e.currentTarget
+    const fields = new FormData(form)
+    setError('')
+    setReading(true)
+    try {
+      const attachment = await readUpload(fields.get('report'))
+      if (await save('/reports/' + week, 'PUT', { githubUrl: fields.get('githubUrl'), attachment })) form.reset()
+    } catch (error) {
+      setError(error.message)
+    } finally {
+      setReading(false)
+    }
+  }
+  return <form onSubmit={submit}>
+    <label>Report file (PDF or Word, up to 2 MB)<input type="file" name="report" accept=".pdf,.doc,.docx" required/></label>
+    <label>GitHub project URL<input type="url" name="githubUrl" defaultValue={report?.githubUrl} maxLength="500" placeholder="https://github.com/owner/project" required/></label>
+    <ErrorText error={error}/>
+    <Button disabled={busy || reading}>{report ? 'Replace report' : 'Submit weekly report'} <Check size={16}/></Button>
+  </form>
+}
+const programDate = value => new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(value))
+function WeeklyProgram({ data, admin, save, open, busy }) {
+  const [weekFilter, setWeekFilter] = useState('')
+  const program = data.program
+  const reports = data.reports ?? []
+  const submissions = new Map(data.submissions.map(item => [item.content?._id, item]))
+  return <>
+    <Heading title="Weekly Program" description={program ? 'Four weeks of missions and project reports · India time' : 'Four weeks of missions and project reports.'}/>
+    {admin && <section className="panel detail">
+      <h2>Program schedule</h2>
+      {program?.started ? <p>Started {programDate(program.weeks[0].opensAt)} · Ends {programDate(program.endsAt)} (IST)</p> :
+        <form onSubmit={e => { e.preventDefault(); save('/program', 'PATCH', Object.fromEntries(new FormData(e.currentTarget))) }}>
+          <label>Program start date (IST)<input name="startDate" type="date" min="2000-01-01" max="2099-12-31" defaultValue={program?.startDate} required/></label>
+          <Button disabled={busy}>Save schedule</Button>
+        </form>}
+      <p className="muted">Set a Program week when adding or editing material in Course Library. Report uploads open on day seven of each week.</p>
+    </section>}
+    {!program && !admin && <section className="panel detail"><Empty>Your instructor hasn’t set a start date yet.</Empty></section>}
+    {program?.weeks.map(week => {
+      const missions = data.content.filter(item => item.programWeek === week.week)
+      const report = admin ? null : reports.find(item => item.week === week.week)
+      return <section className="panel detail weekly-card" key={week.week}>
+        <h2>Week {week.week}</h2>
+        <span className={'pill ' + (week.unlocked ? 'green' : 'orange')}>{week.unlocked ? 'Open' : 'Locked until ' + programDate(week.opensAt)}</span>
+        {(week.unlocked || admin) && (missions.length ? missions.map(item => admin
+          ? <div className="history" key={item._id}><strong>{item.title}</strong><small>{audienceName(item.track)}</small></div>
+          : <ItemRow key={item._id} item={item} submission={submissions.get(item._id)} onOpen={() => open(item)}/>) : <Empty>No missions published for this week.</Empty>)}
+        {!admin && <div className="weekly-report">
+          <h3>Weekly report</h3>
+          {report && <><p>Submitted {programDate(report.submittedAt)}</p><ReportLinks report={report}/></>}
+          {week.reportsOpen ? <ReportForm key={report?.submittedAt ?? 'new'} week={week.week} report={report} save={save} busy={busy}/> :
+            <p className="muted">Uploads open {programDate(week.reportOpensAt)}.</p>}
+        </div>}
+      </section>
+    })}
+    {admin && <section className="panel detail">
+      <h2>Student reports</h2>
+      <label>Filter reports by week<select value={weekFilter} onChange={e => setWeekFilter(e.target.value)}>
+        <option value="">All weeks</option>{[1, 2, 3, 4].map(week => <option value={week} key={week}>Week {week}</option>)}
+      </select></label>
+      {reports.filter(report => !weekFilter || report.week === Number(weekFilter)).map(report => <article className="report-entry" key={report._id}>
+        <strong>{report.student.name} · Week {report.week}</strong><p className="muted">{report.student.email} · {programDate(report.submittedAt)}</p><ReportLinks report={report}/>
+      </article>)}
+      {!reports.some(report => !weekFilter || report.week === Number(weekFilter)) && <Empty>No submitted reports in this view.</Empty>}
+    </section>}
+  </>
+}
+function Announcements({ data, admin, save, busy }) {
+  return <>
+    <Heading title="Announcements" description={admin ? 'Publish updates for all students.' : 'Updates from your instructor.'}/>
+    {admin && <section className="panel detail"><form onSubmit={async e => {
+      e.preventDefault()
+      const form = e.currentTarget
+      if (await save('/announcements', 'POST', Object.fromEntries(new FormData(form)))) form.reset()
+    }}>
+      <label>Title<input name="title" required minLength="2" maxLength="120"/></label>
+      <label>Message<textarea name="body" required minLength="2" maxLength="5000" rows="4"/></label>
+      <Button disabled={busy}>Publish announcement <ArrowRight size={16}/></Button>
+    </form></section>}
+    {data.announcements?.length ? data.announcements.map(item => <article className="panel detail" key={item._id}>
+      <h2>{item.title}</h2><small className="muted">{programDate(item.createdAt)}</small><p className="preserve">{item.body}</p>
+      {admin && <button className="text-button back" disabled={busy} onClick={() => {
+        if (window.confirm('Remove this announcement for all students?')) save('/announcements/' + item._id, 'DELETE')
+      }}>Remove announcement</button>}
+    </article>) : <Empty>No announcements yet.</Empty>}
+  </>
+}
 function ContentEditor({ item, save, close, student }) {
   const [kind, setKind] = useState(item?.kind ?? 'task')
   const [track, setTrack] = useState(item?.track ?? student?.track ?? 'web')
@@ -204,18 +313,14 @@ function ContentEditor({ item, save, close, student }) {
     setError('')
     const fields = new FormData(e.currentTarget)
     const file = fields.get('file')
-    const data = { title: fields.get('title'), description: fields.get('description'), body: fields.get('body') ?? '', track, kind, questions, removeAttachment: fields.has('removeAttachment') }
+    const data = { title: fields.get('title'), description: fields.get('description'), body: fields.get('body') ?? '', track, kind, questions, programWeek: fields.get('programWeek') || null, removeAttachment: fields.has('removeAttachment') }
     if (file?.size) {
-      if (file.size > maxAttachmentBytes) { setError('Choose a file no larger than 2 MB.'); return }
       try {
-        const encoded = await new Promise((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(reader.result.split(',')[1])
-          reader.onerror = () => reject(new Error('The file could not be read.'))
-          reader.readAsDataURL(file)
-        })
-        data.attachment = { name: file.name, data: encoded }
-      } catch (e) { setError(e.message); return }
+        data.attachment = await readUpload(file)
+      } catch (error) {
+        setError(error.message)
+        return
+      }
     }
     const path = item ? '/content/' + item._id : student ? '/students/' + student._id + '/tasks' : '/content'
     if (await save(path, item ? 'PATCH' : 'POST', data)) close()
@@ -223,6 +328,9 @@ function ContentEditor({ item, save, close, student }) {
   return <><button className="text-button back" onClick={close}><ArrowLeft size={16}/> {student ? 'Back to student' : 'Course library'}</button><Heading title={item ? 'Edit material' : student ? 'Assign a personal task' : 'Add material'} description={student ? 'Assigned only to ' + student.name + '.' : 'Choose who should receive this material.'}/><section className="panel detail"><form onSubmit={submit}>
     <div className="field-grid"><label>Type<select value={kind} disabled={!!item || !!student} onChange={e => { const next = e.target.value; setKind(next); if (next !== 'task' && track === 'all') setTrack('web') }}>{Object.entries(types).map(([key, x]) => <option key={key} value={key}>{x.single}</option>)}</select></label>
     <label>Audience<select name="track" value={track} onChange={e => setTrack(e.target.value)} disabled={!!item || !!student}>{Object.entries(trackNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}{kind === 'task' && !student && <option value="all">All students</option>}</select></label></div>
+    <label>Program week<select name="programWeek" defaultValue={item?.programWeek ?? ''}>
+      <option value="">Available immediately</option>{[1, 2, 3, 4].map(week => <option value={week} key={week}>Week {week}</option>)}
+    </select></label>
     <label>Title<input name="title" defaultValue={item?.title} required minLength="2" maxLength="120"/></label><label>Summary<textarea name="description" defaultValue={item?.description} required minLength="2" maxLength="500" rows="2"/></label>
     <label>{readingMaterial(kind) ? types[kind].single + ' text' : 'Instructions'}<textarea name="body" defaultValue={item?.body} maxLength="15000" rows="4"/></label>
     {kind !== 'quiz' && <><label>Attach a PDF, PowerPoint, Word, or text file (up to 2 MB)<input name="file" type="file" accept={attachmentAccept}/></label>{item?.attachment && <label className="radio"><input name="removeAttachment" type="checkbox"/>Remove {item.attachment.name}</label>}</>}
@@ -242,7 +350,7 @@ function AdminLibrary({ data, save }) {
   if (editor) return <ContentEditor item={editor === 'new' ? null : editor} save={save} close={() => setEditor(null)}/>
   return <><Heading title="Course Library" description="Create tasks, modules, projects, notes, and quizzes."><Button onClick={() => setEditor('new')}><Plus size={17}/> Add material</Button></Heading>
     <section className="panel detail"><label>Filter by audience<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">Any audience</option><option value="all">All students</option>{Object.entries(trackNames).map(([key, name]) => <option value={key} key={key}>{name}</option>)}</select></label>
-      {data.content.filter(x => !filter || x.track === filter).map(item => <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{audienceName(item.track)} · {types[item.kind].single}{item.assignedStudentId && ' · Assigned to ' + (data.students.find(s => s._id === item.assignedStudentId)?.name ?? 'one student')}</small></div><div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => { if (window.confirm('Archive this material and remove it from the student track?')) save('/content/' + item._id, 'DELETE') }}>Archive</button></div></div>)}
+      {data.content.filter(x => !filter || x.track === filter).map(item => <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{audienceName(item.track)} · {types[item.kind].single}{item.programWeek && ' · Week ' + item.programWeek}{item.assignedStudentId && ' · Assigned to ' + (data.students.find(s => s._id === item.assignedStudentId)?.name ?? 'one student')}</small></div><div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => { if (window.confirm('Archive this material and remove it from the student track?')) save('/content/' + item._id, 'DELETE') }}>Archive</button></div></div>)}
       {!data.content.some(x => !filter || x.track === filter) && <Empty>No published material in this view.</Empty>}
     </section></>
 }
@@ -414,10 +522,12 @@ function App() {
   const chosen = data.submissions.find(s => s.content?._id === item?._id)
   const nav = admin ? adminNav : studentNav
   let view
-  if (!admin && !user.track && page !== 'Profile') view = <><Heading title="Choose your learning track" description="Pick a track to start. You can switch in your profile."/><TrackPicker current={user.track} onPick={track => update({ track })}/></>
+  if (!admin && !user.track && !['Profile', 'Announcements', 'Weekly Program'].includes(page)) view = <><Heading title="Choose your learning track" description="Pick a track to start. You can switch in your profile."/><TrackPicker current={user.track} onPick={track => update({ track })}/></>
   else if (item) view = <StudentItem item={item} submission={chosen} data={data} save={save} back={() => setOpenId(null)}/>
   else if (page === 'Profile') view = <Profile user={user} update={update}/>
   else if (page === 'Overview') view = admin ? <AdminOverview data={data} navigate={navigate}/> : <StudentOverview user={user} data={data} open={open} navigate={navigate}/>
+  else if (page === 'Weekly Program') view = <WeeklyProgram data={data} admin={admin} save={save} open={open} busy={busy}/>
+  else if (page === 'Announcements') view = <Announcements data={data} admin={admin} save={save} busy={busy}/>
   else if (page === 'Personal Tasks') view = <PersonalTasks data={data} open={open}/>
   else if (page === 'My Progress') view = <Progress data={data}/>
   else if (page === 'Ask a Doubt' || page === 'Doubts') view = <Doubts data={data} admin={admin} save={save}/>

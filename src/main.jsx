@@ -390,13 +390,19 @@ function ContentEditor({ item, save, close, student }) {
     <ErrorText error={error}/><Button disabled={importing}>{item ? 'Save changes' : student ? 'Assign task' : 'Publish material'} <Check size={16}/></Button>
   </form></section></>
 }
+function materialAvailability(item, program) {
+  if (!item.programWeek) return 'Available now'
+  const week = program?.weeks[item.programWeek - 1]
+  if (!week) return 'Locked until a program start date is set'
+  return week.unlocked ? 'Available now' : 'Opens ' + programDate(week.opensAt) + ' (IST)'
+}
 function AdminLibrary({ data, save }) {
   const [editor, setEditor] = useState(null)
   const [filter, setFilter] = useState('')
   if (editor) return <ContentEditor item={editor === 'new' ? null : editor} save={save} close={() => setEditor(null)}/>
   return <><Heading title="Course Library" description="Create tasks, modules, projects, notes, and quizzes."><Button onClick={() => setEditor('new')}><Plus size={17}/> Add material</Button></Heading>
     <section className="panel detail"><label>Filter by audience<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">Any audience</option><option value="all">All students</option>{Object.entries(trackNames).map(([key, name]) => <option value={key} key={key}>{name}</option>)}</select></label>
-      {data.content.filter(x => !filter || x.track === filter).map(item => <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{audienceName(item.track)} · {types[item.kind].single}{item.programWeek && ' · Week ' + item.programWeek}{item.assignedStudentId && ' · Assigned to ' + (data.students.find(s => s._id === item.assignedStudentId)?.name ?? 'one student')}</small></div><div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => { if (window.confirm('Archive this material and remove it from the student track?')) save('/content/' + item._id, 'DELETE') }}>Archive</button></div></div>)}
+      {data.content.filter(x => !filter || x.track === filter).map(item => <div className="history" key={item._id}><div><strong>{item.title}</strong><small>{audienceName(item.track)} · {types[item.kind].single}{item.programWeek && ' · Week ' + item.programWeek}{item.assignedStudentId && ' · Assigned to ' + (data.students.find(s => s._id === item.assignedStudentId)?.name ?? 'one student')} · {materialAvailability(item, data.program)}</small></div><div className="actions"><Button secondary onClick={() => setEditor(item)}>Edit</Button><button className="text-button" onClick={() => { if (window.confirm('Archive this material and remove it from the student track?')) save('/content/' + item._id, 'DELETE') }}>Archive</button></div></div>)}
       {!data.content.some(x => !filter || x.track === filter) && <Empty>No published material in this view.</Empty>}
     </section></>
 }
@@ -511,6 +517,8 @@ function App() {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [refreshVersion, setRefreshVersion] = useState(0)
+  const studentPage = user?.role === 'student' ? page : null
   function navigate(next) { setPage(next); setOpenId(null); setMenu(false); setError(''); setSaved(false); window.scrollTo(0, 0) }
   function open(item) { setOpenId(item._id); setError(''); setSaved(false); window.scrollTo(0, 0) }
   function onSession(account) {
@@ -534,11 +542,26 @@ function App() {
     return () => { active = false }
   }, [])
   useEffect(() => {
-    if (!user?._id || (adminPortal && user.role !== 'admin')) return
+    if (!user?._id || busy || (adminPortal && user.role !== 'admin')) return
     let active = true
-    api('/workspace').then(value => { if (active) setData(value) }).catch(e => { if (active) setError(e.message) })
-    return () => { active = false }
-  }, [adminPortal, user?._id, user?.track, user?.role])
+    let latest = 0
+    async function refresh() {
+      const request = ++latest
+      try {
+        const value = await api('/workspace')
+        if (active && request === latest) setData(value)
+      } catch (error) {
+        if (active && request === latest) setError(error.message)
+      }
+    }
+    refresh()
+    if (studentPage) window.addEventListener('focus', refresh)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refresh)
+    }
+  }, [adminPortal, user?._id, user?.track, user?.role, studentPage, busy, refreshVersion])
+
   async function save(path, method, payload) {
     if (busy) return false
     setBusy(true); setError(''); setSaved(false)
@@ -594,13 +617,15 @@ function App() {
       ? items.filter(item => submissions.has(item._id) === (taskFilter === 'Completed'))
       : items
     view = <>
-      <Heading title={page} description={'Explore ' + page.toLowerCase() + ' for ' + trackNames[user.track] + '.'}/>
+      <Heading title={page} description={'Explore ' + page.toLowerCase() + ' for ' + trackNames[user.track] + '.'}>
+        {kind === 'quiz' && <Button secondary onClick={() => { setError(''); setRefreshVersion(version => version + 1) }}>Refresh quizzes</Button>}
+      </Heading>
       {kind === 'task' && <div className="actions student-sections" role="group" aria-label="Filter tasks">
         {['All', 'To do', 'Completed'].map(label => <Button key={label} secondary={taskFilter !== label} aria-pressed={taskFilter === label} onClick={() => setTaskFilter(label)}>{label}</Button>)}
       </div>}
       <section className="panel detail">
         {visible.length ? visible.map(item => <ItemRow key={item._id} item={item} submission={submissions.get(item._id)} onOpen={() => open(item)}/>) :
-          <Empty>{items.length ? 'No tasks in this view.' : 'No ' + page.toLowerCase() + ' published for this track yet.'}</Empty>}
+          <Empty>{items.length ? 'No tasks in this view.' : kind === 'quiz' ? 'No quizzes are available for your track yet. Scheduled quizzes appear when their week opens.' : 'No ' + page.toLowerCase() + ' published for this track yet.'}</Empty>}
       </section>
     </>
   }
